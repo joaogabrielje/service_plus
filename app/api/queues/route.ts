@@ -3,11 +3,8 @@ import { prisma } from "@/lib/prisma"
 import { requireAuth, resolveOrgId } from "@/lib/authz"
 import { parseJson, queueCreateSchema, queueUpdateSchema } from "@/lib/validation"
 import { dayRange } from "@/lib/timezone"
+import { createWithTicket, queueInclude } from "@/lib/tickets"
 
-const queueInclude = {
-  customer: { select: { id: true, name: true, phone1: true, city: true } },
-  attendant: { select: { id: true, name: true } },
-} as const
 
 // Fila de atendimento da empresa: aguardando e em andamento (e os concluídos de hoje).
 export async function GET(request: Request) {
@@ -46,28 +43,37 @@ export async function POST(request: Request) {
   const parsed = await parseJson(request, queueCreateSchema)
   if (!parsed.ok) return parsed.response
 
+  const { customerId, visitorName } = parsed.data
+
   try {
-    const customer = await prisma.customer.findFirst({
-      where: { id: parsed.data.customerId, orgId, isDeleted: false },
-      select: { id: true },
-    })
-    if (!customer) return NextResponse.json({ error: "Cliente não encontrado" }, { status: 400 })
+    if (customerId) {
+      const customer = await prisma.customer.findFirst({
+        where: { id: customerId, orgId, isDeleted: false },
+        select: { id: true },
+      })
+      if (!customer) return NextResponse.json({ error: "Cliente não encontrado" }, { status: 400 })
 
-    const alreadyQueued = await prisma.queue.findFirst({
-      where: { orgId, customerId: customer.id, isDeleted: false, status: { in: ["WAITING", "IN_PROGRESS"] } },
-      select: { id: true },
-    })
-    if (alreadyQueued) return NextResponse.json({ error: "Cliente já está na fila" }, { status: 409 })
+      const alreadyQueued = await prisma.queue.findFirst({
+        where: { orgId, customerId, isDeleted: false, status: { in: ["WAITING", "IN_PROGRESS"] } },
+        select: { id: true, ticketCode: true },
+      })
+      if (alreadyQueued) {
+        const code = alreadyQueued.ticketCode ? ` com a senha ${alreadyQueued.ticketCode}` : ""
+        return NextResponse.json({ error: `Cliente já está na fila${code}` }, { status: 409 })
+      }
+    }
 
-    const item = await prisma.queue.create({
-      data: {
+    // Cada chegada recebe a próxima senha do dia (A001 normal, P001 preferencial).
+    const item = await createWithTicket(
+      {
         orgId,
-        customerId: customer.id,
+        customerId: customerId || null,
+        visitorName: customerId ? null : visitorName,
         priority: parsed.data.priority ?? 0,
         scheduledAt: parsed.data.scheduledAt ? new Date(parsed.data.scheduledAt) : null,
       },
-      include: queueInclude,
-    })
+      queueInclude,
+    )
     return NextResponse.json({ item }, { status: 201 })
   } catch (error) {
     console.error("Error adding to queue:", error instanceof Error ? error.message : error)
@@ -98,8 +104,22 @@ export async function PATCH(request: Request) {
     }
 
     let attendantId = item.attendantId
+    let calledAt = item.calledAt
+    let counter = item.counter
     if (status === "IN_PROGRESS" && !attendantId) attendantId = ctx.userId
-    if (status === "WAITING") attendantId = null
+    // Chamar (ou chamar de novo) põe a senha no painel da recepção.
+    if ((status === "IN_PROGRESS" && item.status === "WAITING") || parsed.data.recall) {
+      if (parsed.data.recall && item.status !== "IN_PROGRESS") {
+        return NextResponse.json({ error: "Só dá para chamar de novo quem está em atendimento" }, { status: 400 })
+      }
+      calledAt = new Date()
+      if (parsed.data.counter) counter = parsed.data.counter
+    }
+    if (status === "WAITING") {
+      attendantId = null
+      calledAt = null
+      counter = null
+    }
     if (parsed.data.attendantId !== undefined && isManager) {
       if (parsed.data.attendantId) {
         const member = await prisma.membership.findFirst({
@@ -113,7 +133,7 @@ export async function PATCH(request: Request) {
 
     const updated = await prisma.queue.update({
       where: { id },
-      data: { ...(status ? { status } : {}), attendantId },
+      data: { ...(status ? { status } : {}), attendantId, calledAt, counter },
       include: queueInclude,
     })
     return NextResponse.json({ item: updated })

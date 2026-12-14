@@ -6,5 +6,5 @@ export default withAuth({
 })
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/external/:path*", "/external"],
+  matcher: ["/dashboard/:path*", "/external/:path*", "/external", "/painel"],
 }
