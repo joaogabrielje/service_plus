@@ -26,6 +26,8 @@ import * as organizations from "@/app/api/organizations/route"
 import * as queues from "@/app/api/queues/route"
 import * as callNext from "@/app/api/queues/call-next/route"
 import * as panel from "@/app/api/queues/panel/route"
+import * as forward from "@/app/api/queues/forward/route"
+import * as services from "@/app/api/services/route"
 import { Prisma } from "@prisma/client"
 
 const ADMIN = { id: "admin-1", role: "ADMIN", orgId: "org-1" }
@@ -206,7 +208,7 @@ describe("senhas", () => {
     expect(args.where).toMatchObject({ id: "q9", status: "WAITING" })
     expect(args.data).toMatchObject({ status: "IN_PROGRESS", attendantId: "emp-1", counter: "Guichê 2" })
     const order = prismaMock.current.queue.findFirst.mock.calls[0][0].orderBy
-    expect(order).toEqual([{ priority: "desc" }, { createdAt: "asc" }])
+    expect(order).toEqual([{ priority: "desc" }, { queuedAt: "asc" }])
   })
 
   it("chamar próxima com fila vazia avisa", async () => {
@@ -220,5 +222,151 @@ describe("senhas", () => {
     await panel.GET(jsonRequest("/api/queues/panel", "GET"))
     const select = prismaMock.current.queue.findMany.mock.calls[0][0].select
     expect(Object.keys(select).sort()).toEqual(["calledAt", "counter", "id", "ticketCode"])
+    // As próximas 3 são as que esperam há mais tempo, também sem nome.
+    const next = prismaMock.current.queue.findMany.mock.calls[1][0]
+    expect(Object.keys(next.select).sort()).toEqual(["id", "ticketCode"])
+    expect(next.orderBy).toEqual({ queuedAt: "asc" })
+    expect(next.take).toBe(3)
+    expect(prismaMock.current.organization.findUnique).not.toHaveBeenCalled()
+  })
+
+  it("atendente marca que a pessoa não compareceu", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.queue.findUnique.mockResolvedValue({
+      id: "q1", orgId: "org-1", status: "IN_PROGRESS", isDeleted: false, attendantId: EMPLOYEE.id, serviceId: null, targetUserId: null,
+    })
+    const res = await queues.PATCH(jsonRequest("/api/queues", "PATCH", { id: "q1", status: "NO_SHOW" }))
+    expect(res.status).toBe(200)
+    expect(prismaMock.current.queue.update.mock.calls[0][0].data.status).toBe("NO_SHOW")
+    expect(prismaMock.current.queueStep.create.mock.calls[0][0].data.action).toBe("NO_SHOW")
+  })
+})
+
+describe("serviços e encaminhamento", () => {
+  it("senha de serviço usa a sigla e conta por sigla", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.service.findFirst.mockResolvedValue({ id: "s-tr", prefix: "TR" })
+    prismaMock.current.queue.findFirst.mockResolvedValue({ ticketNumber: 106 })
+    const res = await queues.POST(
+      jsonRequest("/api/queues", "POST", { serviceId: "s-tr", priorityReason: "IDOSO_80" }),
+    )
+    expect(res.status).toBe(201)
+    const numbering = prismaMock.current.queue.findFirst.mock.calls[0][0].where
+    expect(numbering).toMatchObject({ orgId: "org-1", ticketPrefix: "TR" })
+    const data = prismaMock.current.queue.create.mock.calls[0][0].data
+    expect(data).toMatchObject({ ticketCode: "TR107", ticketPrefix: "TR", serviceId: "s-tr", priority: 7, priorityReason: "IDOSO_80" })
+    expect(prismaMock.current.service.findFirst.mock.calls[0][0].where).toMatchObject({ orgId: "org-1", isActive: true })
+    expect(prismaMock.current.queueStep.create).toHaveBeenCalled()
+  })
+
+  it("não aceita serviço de outra empresa ou desativado", async () => {
+    setSession(EMPLOYEE)
+    const res = await queues.POST(jsonRequest("/api/queues", "POST", { serviceId: "s-outra" }))
+    expect(res.status).toBe(400)
+    expect(prismaMock.current.queue.create).not.toHaveBeenCalled()
+  })
+
+  it("funcionário vê só os serviços dele na lista", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.serviceAttendant.findMany.mockResolvedValue([{ serviceId: "s-tr" }])
+    const res = await queues.GET(jsonRequest("/api/queues", "GET"))
+    expect(res.status).toBe(200)
+    const where = prismaMock.current.queue.findMany.mock.calls[0][0].where
+    expect(JSON.stringify(where)).toContain("s-tr")
+    expect(where.AND[2]).toEqual({
+      OR: [{ attendantId: "emp-1" }, { OR: [{ targetUserId: "emp-1" }, { serviceId: { in: ["s-tr"] }, targetUserId: null }] }],
+    })
+  })
+
+  it("chamar próxima de um serviço que não é dele é recusado", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.serviceAttendant.findMany.mockResolvedValue([{ serviceId: "s-tr" }])
+    const res = await callNext.POST(jsonRequest("/api/queues/call-next", "POST", { serviceId: "s-ps" }))
+    expect(res.status).toBe(403)
+    expect(prismaMock.current.queue.updateMany).not.toHaveBeenCalled()
+  })
+
+  it("funcionário não chama senha de outro serviço pelo botão da senha", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.serviceAttendant.findMany.mockResolvedValue([{ serviceId: "s-tr" }])
+    prismaMock.current.queue.findUnique.mockResolvedValue({
+      id: "q1", orgId: "org-1", isDeleted: false, status: "WAITING", attendantId: null, serviceId: "s-ps", targetUserId: null,
+    })
+    const res = await queues.PATCH(jsonRequest("/api/queues", "PATCH", { id: "q1", status: "IN_PROGRESS" }))
+    expect(res.status).toBe(403)
+    expect(prismaMock.current.queue.update).not.toHaveBeenCalled()
+  })
+
+  it("encaminhar mantém a senha e volta para aguardando no destino", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.queue.findUnique.mockResolvedValue({
+      id: "q1", orgId: "org-1", isDeleted: false, status: "IN_PROGRESS", attendantId: "emp-1", serviceId: "s-tr", targetUserId: null, ticketCode: "TR107",
+    })
+    prismaMock.current.service.findFirst.mockResolvedValue({ id: "s-ps", prefix: "PS" })
+    prismaMock.current.membership.findFirst.mockResolvedValue({ id: "m-doc" })
+    const res = await forward.POST(
+      jsonRequest("/api/queues/forward", "POST", { id: "q1", serviceId: "s-ps", targetUserId: "doc-1", position: "end" }),
+    )
+    expect(res.status).toBe(200)
+    const data = prismaMock.current.queue.update.mock.calls[0][0].data
+    expect(data).toMatchObject({ status: "WAITING", serviceId: "s-ps", targetUserId: "doc-1", attendantId: null, calledAt: null })
+    expect(data).not.toHaveProperty("ticketCode")
+    expect(prismaMock.current.queueStep.create.mock.calls[0][0].data).toMatchObject({ action: "FORWARDED", serviceId: "s-ps" })
+  })
+
+  it("encaminhar no começo põe antes do primeiro que aguarda no destino", async () => {
+    setSession(ADMIN)
+    prismaMock.current.queue.findUnique.mockResolvedValue({
+      id: "q1", orgId: "org-1", isDeleted: false, status: "IN_PROGRESS", attendantId: "x", serviceId: null, targetUserId: null,
+    })
+    prismaMock.current.service.findFirst.mockResolvedValue({ id: "s-ps", prefix: "PS" })
+    const first = new Date("2026-12-14T12:00:00Z")
+    prismaMock.current.queue.findFirst.mockResolvedValue({ queuedAt: first })
+    await forward.POST(jsonRequest("/api/queues/forward", "POST", { id: "q1", serviceId: "s-ps", position: "start" }))
+    const data = prismaMock.current.queue.update.mock.calls[0][0].data
+    expect(data.queuedAt.getTime()).toBeLessThan(first.getTime())
+  })
+
+  it("funcionário não encaminha a senha de outra pessoa", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.queue.findUnique.mockResolvedValue({
+      id: "q1", orgId: "org-1", isDeleted: false, status: "IN_PROGRESS", attendantId: "outra", serviceId: null, targetUserId: null,
+    })
+    const res = await forward.POST(jsonRequest("/api/queues/forward", "POST", { id: "q1" }))
+    expect(res.status).toBe(403)
+  })
+
+  it("só gestor cria serviço; sigla vira maiúscula", async () => {
+    setSession(EMPLOYEE)
+    expect((await services.POST(jsonRequest("/api/services", "POST", { name: "Triagem", prefix: "tr" }))).status).toBe(403)
+    setSession(ADMIN)
+    prismaMock.current.service.create.mockResolvedValue({ id: "s1", name: "Triagem", prefix: "TR", isActive: true, attendants: [] })
+    const res = await services.POST(jsonRequest("/api/services", "POST", { name: "Triagem", prefix: "tr" }))
+    expect(res.status).toBe(201)
+    expect(prismaMock.current.service.create.mock.calls[0][0].data).toMatchObject({ orgId: "org-1", prefix: "TR" })
+  })
+
+  it("sigla repetida dá 409", async () => {
+    setSession(ADMIN)
+    prismaMock.current.service.create.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError("duplicada", { code: "P2002", clientVersion: "5.22.0" }),
+    )
+    const res = await services.POST(jsonRequest("/api/services", "POST", { name: "Triagem 2", prefix: "TR" }))
+    expect(res.status).toBe(409)
+  })
+
+  it("ADMIN não altera serviço de outra empresa", async () => {
+    setSession(ADMIN)
+    prismaMock.current.service.findUnique.mockResolvedValue({ orgId: "org-2" })
+    const res = await services.PATCH(jsonRequest("/api/services", "PATCH", { id: "s9", isActive: false }))
+    expect(res.status).toBe(404)
+  })
+
+  it("painel filtra por sigla e continua sem nomes", async () => {
+    setSession(EMPLOYEE)
+    await panel.GET(jsonRequest("/api/queues/panel?servicos=tr,ps,1", "GET"))
+    const args = prismaMock.current.queue.findMany.mock.calls[0][0]
+    expect(args.where.service).toEqual({ prefix: { in: ["TR", "PS"] } })
+    expect(Object.keys(args.select).sort()).toEqual(["calledAt", "counter", "id", "ticketCode"])
   })
 })

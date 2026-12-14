@@ -3,37 +3,49 @@ import { prisma } from "@/lib/prisma"
 import { requireAuth, resolveOrgId } from "@/lib/authz"
 import { parseJson, queueCreateSchema, queueUpdateSchema } from "@/lib/validation"
 import { dayRange } from "@/lib/timezone"
-import { createWithTicket, queueInclude } from "@/lib/tickets"
+import { createWithTicket, queueInclude, recordStep, ticketPrefix } from "@/lib/tickets"
+import { QUEUE_ORDER, resolvePriority } from "@/lib/priority"
+import { canActOnItem, isQueueManager, myServiceIds, visibleWhere } from "@/lib/queue-scope"
+import { resolveDestination } from "@/lib/queue-destination"
 
-
-// Fila de atendimento da empresa: aguardando e em andamento (e os concluídos de hoje).
+// Fila de atendimento: aguardando e em andamento (e os concluídos de hoje).
+// Gestor vê tudo; funcionário vê só os serviços dele e o que foi encaminhado a ele.
 export async function GET(request: Request) {
   const auth = await requireAuth({ org: true })
   if (!auth.ok) return auth.response
-  const orgId = resolveOrgId(auth.ctx, new URL(request.url).searchParams.get("orgId"))
-  if (!orgId) return NextResponse.json({ queue: [] })
+  const { ctx } = auth
+  const orgId = resolveOrgId(ctx, new URL(request.url).searchParams.get("orgId"))
+  if (!orgId) return NextResponse.json({ queue: [], myServiceIds: [] })
 
   // "Hoje" no fuso da empresa; o servidor roda em UTC.
   const startOfToday = dayRange(new Date()).start
 
   try {
+    const serviceIds = ctx.orgId === orgId ? await myServiceIds(ctx.userId, orgId) : []
     const queue = await prisma.queue.findMany({
       where: {
-        orgId,
-        isDeleted: false,
-        OR: [{ status: { in: ["WAITING", "IN_PROGRESS"] } }, { status: "DONE", updatedAt: { gte: startOfToday } }],
+        AND: [
+          { orgId, isDeleted: false },
+          {
+            OR: [
+              { status: { in: ["WAITING", "IN_PROGRESS"] } },
+              { status: { in: ["DONE", "NO_SHOW"] }, updatedAt: { gte: startOfToday } },
+            ],
+          },
+          visibleWhere(ctx, serviceIds),
+        ],
       },
       include: queueInclude,
-      orderBy: [{ priority: "desc" }, { createdAt: "asc" }],
+      orderBy: QUEUE_ORDER,
     })
-    return NextResponse.json({ queue })
+    return NextResponse.json({ queue, myServiceIds: serviceIds, isManager: isQueueManager(ctx) })
   } catch (error) {
     console.error("Error fetching queue:", error instanceof Error ? error.message : error)
     return NextResponse.json({ error: "Erro ao buscar fila" }, { status: 500 })
   }
 }
 
-// Coloca um cliente da empresa na fila.
+// Gera uma senha: cliente cadastrado, nome digitado ou sem nome, no serviço escolhido.
 export async function POST(request: Request) {
   const auth = await requireAuth({ org: true })
   if (!auth.ok) return auth.response
@@ -63,17 +75,34 @@ export async function POST(request: Request) {
       }
     }
 
-    // Cada chegada recebe a próxima senha do dia (A001 normal, P001 preferencial).
+    const destination = await resolveDestination(orgId, parsed.data.serviceId, parsed.data.targetUserId)
+    if (!destination.ok) return NextResponse.json({ error: destination.error }, { status: 400 })
+
+    const { priority, priorityReason } = resolvePriority(parsed.data)
+    // Sigla do serviço (TR001); sem serviço, fila geral A001 / P001.
+    const prefix = destination.servicePrefix ?? ticketPrefix(priority)
+
     const item = await createWithTicket(
       {
         orgId,
         customerId: customerId || null,
         visitorName: customerId ? null : visitorName,
-        priority: parsed.data.priority ?? 0,
+        priority,
+        priorityReason,
+        serviceId: destination.serviceId,
+        targetUserId: destination.targetUserId,
         scheduledAt: parsed.data.scheduledAt ? new Date(parsed.data.scheduledAt) : null,
       },
+      prefix,
       queueInclude,
     )
+    await recordStep({
+      queueId: item.id,
+      action: "CREATED",
+      serviceId: destination.serviceId,
+      targetUserId: destination.targetUserId,
+      actorId: auth.ctx.userId,
+    })
     return NextResponse.json({ item }, { status: 201 })
   } catch (error) {
     console.error("Error adding to queue:", error instanceof Error ? error.message : error)
@@ -98,14 +127,17 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Item não encontrado" }, { status: 404 })
     }
 
-    const isManager = ctx.role === "ADMIN" || ctx.role === "OWNER"
-    if (item.attendantId && item.attendantId !== ctx.userId && !isManager) {
-      return NextResponse.json({ error: "Este atendimento está com outra pessoa" }, { status: 403 })
+    const isManager = isQueueManager(ctx)
+    const serviceIds = isManager ? [] : await myServiceIds(ctx.userId, item.orgId)
+    if (!canActOnItem(ctx, item, serviceIds)) {
+      const msg = item.attendantId ? "Este atendimento está com outra pessoa" : "Esta senha não é dos seus serviços"
+      return NextResponse.json({ error: msg }, { status: 403 })
     }
 
     let attendantId = item.attendantId
     let calledAt = item.calledAt
     let counter = item.counter
+    let called = false
     if (status === "IN_PROGRESS" && !attendantId) attendantId = ctx.userId
     // Chamar (ou chamar de novo) põe a senha no painel da recepção.
     if ((status === "IN_PROGRESS" && item.status === "WAITING") || parsed.data.recall) {
@@ -113,6 +145,7 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ error: "Só dá para chamar de novo quem está em atendimento" }, { status: 400 })
       }
       calledAt = new Date()
+      called = !parsed.data.recall
       if (parsed.data.counter) counter = parsed.data.counter
     }
     if (status === "WAITING") {
@@ -136,6 +169,11 @@ export async function PATCH(request: Request) {
       data: { ...(status ? { status } : {}), attendantId, calledAt, counter },
       include: queueInclude,
     })
+    if (called) {
+      await recordStep({ queueId: id, action: "CALLED", serviceId: item.serviceId, actorId: ctx.userId })
+    } else if ((status === "DONE" || status === "NO_SHOW") && item.status !== status) {
+      await recordStep({ queueId: id, action: status, serviceId: item.serviceId, actorId: ctx.userId })
+    }
     return NextResponse.json({ item: updated })
   } catch (error) {
     console.error("Error updating queue:", error instanceof Error ? error.message : error)
@@ -158,10 +196,11 @@ export async function DELETE(request: Request) {
     if (!item || item.isDeleted || !sameOrg) {
       return NextResponse.json({ error: "Item não encontrado" }, { status: 404 })
     }
-    // Mesma regra do PATCH: o item de outro atendente só sai da fila pela mão dele ou de um gestor.
-    const isManager = ctx.role === "ADMIN" || ctx.role === "OWNER"
-    if (item.attendantId && item.attendantId !== ctx.userId && !isManager) {
-      return NextResponse.json({ error: "Este atendimento está com outra pessoa" }, { status: 403 })
+    // Mesma regra do PATCH: só quem está com a senha, quem atende o serviço dela ou um gestor.
+    const serviceIds = isQueueManager(ctx) ? [] : await myServiceIds(ctx.userId, item.orgId)
+    if (!canActOnItem(ctx, item, serviceIds)) {
+      const msg = item.attendantId ? "Este atendimento está com outra pessoa" : "Esta senha não é dos seus serviços"
+      return NextResponse.json({ error: msg }, { status: 403 })
     }
     await prisma.queue.update({ where: { id }, data: { isDeleted: true } })
     return NextResponse.json({ success: true })

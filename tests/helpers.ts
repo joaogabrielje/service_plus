@@ -34,6 +34,7 @@ function model() {
     deleteMany: fn(async () => ({ count: 0 })),
     updateMany: fn(async () => ({ count: 1 })),
     count: fn(async () => 0),
+    groupBy: fn(async () => []),
   }
 }
 
@@ -47,6 +48,9 @@ export function createPrismaMock() {
     organization: model(),
     organizationLinkRequest: model(),
     queue: model(),
+    queueStep: model(),
+    service: model(),
+    serviceAttendant: model(),
     verificationToken: model(),
     session: model(),
     $transaction: vi.fn(async (arg: unknown) => {
