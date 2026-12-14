@@ -211,7 +211,7 @@ describe("senhas", () => {
     expect(res.status).toBe(200)
     const args = prismaMock.current.queue.updateMany.mock.calls[0][0]
     expect(args.where).toMatchObject({ id: "q9", status: "WAITING" })
-    expect(args.data).toMatchObject({ status: "IN_PROGRESS", attendantId: "emp-1", counter: "Guichê 2" })
+    expect(args.data).toMatchObject({ status: "CALLED", attendantId: "emp-1", counter: "Guichê 2" })
     const order = prismaMock.current.queue.findFirst.mock.calls[0][0].orderBy
     expect(order).toEqual([{ priority: "desc" }, { queuedAt: "asc" }])
   })
@@ -233,6 +233,34 @@ describe("senhas", () => {
     expect(next.orderBy).toEqual({ queuedAt: "asc" })
     expect(next.take).toBe(3)
     expect(prismaMock.current.organization.findUnique).not.toHaveBeenCalled()
+  })
+
+  it("fluxo do guichê: chamada, iniciar atendimento e chamar de novo", async () => {
+    setSession(EMPLOYEE)
+    const called = { id: "q2", orgId: "org-1", status: "CALLED", isDeleted: false, attendantId: EMPLOYEE.id, serviceId: null, targetUserId: null, calledAt: new Date("2026-12-14T10:00:00Z"), counter: "Guichê 2" }
+    prismaMock.current.queue.findUnique.mockResolvedValue(called)
+    const start = await queues.PATCH(jsonRequest("/api/queues", "PATCH", { id: "q2", status: "IN_PROGRESS" }))
+    expect(start.status).toBe(200)
+    const data = prismaMock.current.queue.update.mock.calls[0][0].data
+    expect(data.status).toBe("IN_PROGRESS")
+    expect(data.calledAt).toEqual(called.calledAt)
+    expect(prismaMock.current.queueStep.create.mock.calls[0][0].data.action).toBe("STARTED")
+
+    const recall = await queues.PATCH(jsonRequest("/api/queues", "PATCH", { id: "q2", recall: true }))
+    expect(recall.status).toBe(200)
+    expect(prismaMock.current.queue.update.mock.calls[1][0].data.calledAt).not.toEqual(called.calledAt)
+  })
+
+  it("guichê aberto só para alguns serviços chama só deles", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.serviceAttendant.findMany.mockResolvedValue([{ serviceId: "s-tr" }, { serviceId: "s-ps" }])
+    prismaMock.current.queue.findFirst.mockResolvedValue(null)
+    await callNext.POST(jsonRequest("/api/queues/call-next", "POST", { serviceIds: ["s-ps"] }))
+    const where = prismaMock.current.queue.findFirst.mock.calls[0][0].where
+    expect(where.AND[1]).toEqual({ OR: [{ targetUserId: EMPLOYEE.id }, { serviceId: { in: ["s-ps"] }, targetUserId: null }] })
+
+    const denied = await callNext.POST(jsonRequest("/api/queues/call-next", "POST", { serviceIds: ["s-outro"] }))
+    expect(denied.status).toBe(403)
   })
 
   it("atendente marca que a pessoa não compareceu", async () => {

@@ -13,7 +13,7 @@ import { priorityLabel } from "@/lib/priority"
 // Peças comuns às três telas da fila (recepção, atendimento e gestor), no modelo dos
 // sistemas de senha de mercado: a recepção emite, o atendente chama e o gestor acompanha.
 
-export type QueueStatus = "WAITING" | "IN_PROGRESS" | "DONE" | "NO_SHOW"
+export type QueueStatus = "WAITING" | "CALLED" | "IN_PROGRESS" | "DONE" | "NO_SHOW"
 
 export interface Person {
   id: string
@@ -30,7 +30,7 @@ export interface ServiceOption {
 
 export interface QueueStep {
   id: string
-  action: "CREATED" | "CALLED" | "FORWARDED" | "DONE" | "NO_SHOW"
+  action: "CREATED" | "CALLED" | "STARTED" | "FORWARDED" | "DONE" | "NO_SHOW"
   createdAt: string
   note: string | null
   service: { prefix: string; name: string } | null
@@ -58,19 +58,46 @@ export interface QueueItem {
 
 export const STATUS_LABEL: Record<QueueStatus, string> = {
   WAITING: "Aguardando",
+  CALLED: "Chamada",
   IN_PROGRESS: "Em atendimento",
-  DONE: "Concluído",
+  DONE: "Encerrado",
   NO_SHOW: "Não compareceu",
 }
 
 export const STATUS_VARIANT: Record<QueueStatus, "secondary" | "default" | "outline" | "destructive"> = {
   WAITING: "secondary",
+  CALLED: "default",
   IN_PROGRESS: "default",
   DONE: "outline",
   NO_SHOW: "destructive",
 }
 
 export const COUNTER_KEY = "attendancehub.counter"
+export const DESK_KEY = "attendancehub.desk"
+
+/** Guichê aberto neste navegador: onde a pessoa atende e quais serviços está chamando. */
+export interface Desk {
+  label: string
+  serviceIds: string[]
+}
+
+export function loadDesk(): Desk | null {
+  try {
+    const raw = localStorage.getItem(DESK_KEY)
+    if (!raw) return null
+    const desk = JSON.parse(raw) as Desk
+    return desk && typeof desk.label === "string" && desk.label ? { label: desk.label, serviceIds: desk.serviceIds || [] } : null
+  } catch {
+    return null
+  }
+}
+
+export function saveDesk(desk: Desk | null) {
+  if (desk) {
+    localStorage.setItem(DESK_KEY, JSON.stringify(desk))
+    localStorage.setItem(COUNTER_KEY, desk.label)
+  } else localStorage.removeItem(DESK_KEY)
+}
 
 export const selectClass = "w-full h-10 rounded-md border border-input bg-background px-3 text-sm"
 

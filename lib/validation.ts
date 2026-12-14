@@ -163,7 +163,7 @@ export const queueCreateSchema = z.object({
 })
 export const queueUpdateSchema = z.object({
   id: idSchema,
-  status: z.enum(["WAITING", "IN_PROGRESS", "DONE", "NO_SHOW"]).optional(),
+  status: z.enum(["WAITING", "CALLED", "IN_PROGRESS", "DONE", "NO_SHOW"]).optional(),
   attendantId: idSchema.optional().nullable(),
   /** Chama de novo no painel a senha que já está em atendimento. */
   recall: z.boolean().optional(),
@@ -173,6 +173,8 @@ export const queueCallNextSchema = z.object({
   counter: optionalText(30),
   /** Chamar só deste serviço. Vazio = todos os serviços da pessoa. */
   serviceId: idSchema.optional().nullable(),
+  /** Serviços que o guichê está atendendo agora (parte dos serviços da pessoa). */
+  serviceIds: z.array(idSchema).max(30).optional(),
 })
 export const queueForwardSchema = z.object({
   id: idSchema,

@@ -85,7 +85,7 @@ export async function createWithTicket<T extends Prisma.QueueInclude>(
   throw new Error("Não foi possível gerar a senha")
 }
 
-export type QueueStepAction = "CREATED" | "CALLED" | "FORWARDED" | "DONE" | "NO_SHOW"
+export type QueueStepAction = "CREATED" | "CALLED" | "STARTED" | "FORWARDED" | "DONE" | "NO_SHOW"
 
 /** Registra uma etapa no histórico da senha. Uma falha aqui não desfaz a ação principal. */
 export async function recordStep(step: {
