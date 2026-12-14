@@ -1,28 +1,16 @@
-import { NextRequest, NextResponse } from "next/server"
-import { getServerSession } from "next-auth/next"
-import { authOptions } from "@/lib/auth"
+import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { getAuthContext } from "@/lib/authz"
 
-export async function POST(request: NextRequest) {
+export async function POST() {
   try {
-    const session = await getServerSession(authOptions)
-    
-    if (session?.user) {
-      console.log('Fazendo logout do usuário:', session.user.email)
-      
-      // Limpar sessões do usuário no banco
-      await prisma.session.deleteMany({
-        where: {
-          userId: (session.user as any).id
-        }
-      })
-      
-      console.log('Sessões removidas do banco')
+    const ctx = await getAuthContext()
+    if (ctx) {
+      await prisma.session.deleteMany({ where: { userId: ctx.userId } })
     }
-    
     return NextResponse.json({ success: true })
   } catch (error) {
-    console.error('Erro no logout:', error)
-    return NextResponse.json({ error: 'Erro no logout' }, { status: 500 })
+    console.error("Erro no logout:", error instanceof Error ? error.message : error)
+    return NextResponse.json({ error: "Erro no logout" }, { status: 500 })
   }
 }

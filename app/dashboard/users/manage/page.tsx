@@ -31,20 +31,6 @@ interface Organization {
 
 export default function CompanyUsersPage() {
   const permissions = usePermissions()
-  const [users, setUsers] = useState<CompanyUser[]>([])
-  const [organizations, setOrganizations] = useState<Organization[]>([])
-  const [selectedOrgId, setSelectedOrgId] = useState<string>("all")
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState("")
-  const [success, setSuccess] = useState("")
-  
-  // Formulário de novo usuário
-  const [showAddUser, setShowAddUser] = useState(false)
-  const [newUserName, setNewUserName] = useState("")
-  const [newUserEmail, setNewUserEmail] = useState("")
-  const [newUserRole, setNewUserRole] = useState("EMPLOYEE")
-  const [newUserOrgId, setNewUserOrgId] = useState("")
-  const [isSubmitting, setIsSubmitting] = useState(false)
 
   // Verificar se tem permissão
   if (!permissions.canManageUsers) {
@@ -63,6 +49,25 @@ export default function CompanyUsersPage() {
       </div>
     )
   }
+  return <CompanyUsersPageContent />
+}
+
+function CompanyUsersPageContent() {
+  const permissions = usePermissions()
+  const [users, setUsers] = useState<CompanyUser[]>([])
+  const [organizations, setOrganizations] = useState<Organization[]>([])
+  const [selectedOrgId, setSelectedOrgId] = useState<string>("all")
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState("")
+  const [success, setSuccess] = useState("")
+  
+  // Formulário de novo usuário
+  const [showAddUser, setShowAddUser] = useState(false)
+  const [newUserName, setNewUserName] = useState("")
+  const [newUserEmail, setNewUserEmail] = useState("")
+  const [newUserRole, setNewUserRole] = useState("EMPLOYEE")
+  const [newUserOrgId, setNewUserOrgId] = useState("")
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
   useEffect(() => {
     fetchUsers()
@@ -134,7 +139,7 @@ export default function CompanyUsersPage() {
       const data = await response.json()
 
       if (response.ok) {
-        setSuccess("Usuário criado com sucesso!")
+        setSuccess(data.message || "Usuário criado com sucesso!")
         setNewUserName("")
         setNewUserEmail("")
         setNewUserRole("EMPLOYEE")

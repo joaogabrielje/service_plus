@@ -1,139 +1,84 @@
-import { type NextRequest, NextResponse } from "next/server"
-import { getServerSession } from "next-auth"
-import { authOptions } from "@/lib/auth"
+import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { attendanceScope, requireAuth } from "@/lib/authz"
+import { attendanceCreateSchema, parseJson } from "@/lib/validation"
 
-export async function GET(request: NextRequest) {
+export async function GET() {
+  const auth = await requireAuth()
+  if (!auth.ok) return auth.response
+  const { ctx } = auth
+
   try {
-    const session = await getServerSession(authOptions)
-
-    // O id do usuário está em session.user?.sub
-  // Forçar tipagem para acessar id
-  const userId = (session?.user as any)?.id
-  const userRole = (session?.user as any)?.role
-  const userOrgId = (session?.user as any)?.orgId
-    if (!userId) {
-      return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
-    }
-
-    // Se é administrador da empresa, pode ver todos os atendimentos da empresa
-    // Se é funcionário comum, vê apenas os próprios
-    let whereClause: any = {}
-    
-    if (userRole === "ADMIN" && userOrgId) {
-      // Admin da empresa: vê todos os atendimentos da sua organização
-      whereClause = {
-        orgId: userOrgId,
-      }
-    } else if (userRole === "OWNER") {
-      // Owner: vê tudo (sem filtro)
-      whereClause = {}
-    } else {
-      // Funcionário comum: vê apenas os próprios
-      whereClause = {
-        userId: userId,
-      }
-    }
-
+    const isManager = ctx.role === "ADMIN" || ctx.role === "OWNER"
     const attendances = await prisma.attendance.findMany({
-      where: whereClause,
-      orderBy: {
-        checkIn: "desc",
-      },
-      take: 100, // Aumentei o limite para admins
+      where: { ...attendanceScope(ctx), isDeleted: false },
+      orderBy: { checkIn: "desc" },
+      take: 100,
       include: {
         customer: true,
         supportType: true,
-        user: userRole === "ADMIN" || userRole === "OWNER" ? {
-          select: {
-            id: true,
-            name: true,
-            email: true
-          }
-        } : false,
+        user: isManager ? { select: { id: true, name: true, email: true } } : false,
       },
     })
-
     return NextResponse.json({ attendances })
   } catch (error) {
-    console.error("Error fetching attendances:", error)
+    console.error("Error fetching attendances:", error instanceof Error ? error.message : error)
     return NextResponse.json({ error: "Erro interno do servidor" }, { status: 500 })
   }
 }
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
+  const auth = await requireAuth({ org: true })
+  if (!auth.ok) return auth.response
+  const { ctx } = auth
+  if (!ctx.orgId) {
+    return NextResponse.json({ error: "Usuário não vinculado a uma empresa" }, { status: 403 })
+  }
+
+  const parsed = await parseJson(request, attendanceCreateSchema)
+  if (!parsed.ok) return parsed.response
+  const { checkIn, checkOut, customerId, supportTypeId, supportMode, notes } = parsed.data
+
   try {
-    const session = await getServerSession(authOptions)
-
-  // Forçar tipagem para acessar id
-  const userId = (session?.user as any)?.id
-    if (!userId) {
-      return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
-    }
-
-  const { checkIn, checkOut, customerId, supportTypeId, supportMode, notes } = await request.json()
-
-    if (!checkIn) {
-      return NextResponse.json({ error: "Data de entrada é obrigatória" }, { status: 400 })
-    }
-
-    // Validação de data/hora: saída deve ser posterior à entrada
-    if (checkOut && checkIn) {
-      const entryDateTime = new Date(checkIn)
-      const exitDateTime = new Date(checkOut)
-      
-      if (exitDateTime <= entryDateTime) {
-        return NextResponse.json({ 
-          error: "A data e hora de saída deve ser posterior à data e hora de entrada" 
-        }, { status: 400 })
-      }
-    }
-
-    // For now, we'll use a default organization ID
-    // In a real app, you'd get this from the user's membership
-    const defaultOrgId = "default-org"
-
-    // Create or find default organization
-    let organization = await prisma.organization.findUnique({
-      where: { slug: "default" },
-    })
-
-    if (!organization) {
-      organization = await prisma.organization.create({
-        data: {
-          name: "Organização Padrão",
-          slug: "default",
-          cnpj: "00000000000000",
-          address: "Endereço padrão",
-        },
+    // Cliente e tipo de atendimento precisam ser da mesma empresa do usuário.
+    if (customerId) {
+      const customer = await prisma.customer.findFirst({
+        where: { id: customerId, orgId: ctx.orgId, isDeleted: false },
+        select: { id: true },
       })
+      if (!customer) return NextResponse.json({ error: "Cliente não encontrado" }, { status: 400 })
+    }
+    if (supportTypeId) {
+      const type = await prisma.supportType.findFirst({
+        where: { id: supportTypeId, orgId: ctx.orgId, isDeleted: false },
+        select: { id: true },
+      })
+      if (!type) return NextResponse.json({ error: "Tipo de atendimento não encontrado" }, { status: 400 })
     }
 
-    // Create attendance record
     const attendance = await prisma.attendance.create({
       data: {
-        userId: userId,
-        orgId: organization.id,
+        userId: ctx.userId,
+        orgId: ctx.orgId,
         customerId: customerId || null,
+        supportTypeId: supportTypeId || null,
         checkIn: new Date(checkIn),
         checkOut: checkOut ? new Date(checkOut) : null,
-  supportTypeId: supportTypeId || null,
         supportMode: supportMode || null,
         notes: notes || null,
       },
     })
 
-    // Atualiza o campo lastContactedAt do cliente
     if (attendance.customerId) {
       await prisma.customer.update({
         where: { id: attendance.customerId },
-        data: { lastContactedAt: attendance.checkIn }
+        data: { lastContactedAt: attendance.checkIn },
       })
     }
 
     return NextResponse.json({ attendance }, { status: 201 })
   } catch (error) {
-    console.error("Error creating attendance:", error)
+    console.error("Error creating attendance:", error instanceof Error ? error.message : error)
     return NextResponse.json({ error: "Erro interno do servidor" }, { status: 500 })
   }
 }

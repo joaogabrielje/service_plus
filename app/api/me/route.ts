@@ -1,27 +1,17 @@
-import { NextRequest, NextResponse } from "next/server"
-import { getServerSession } from "next-auth"
-import { authOptions } from "@/lib/auth"
+import { NextResponse } from "next/server"
+import { requireAuth } from "@/lib/authz"
+import { prisma } from "@/lib/prisma"
 
 export async function GET() {
-  try {
-    const session = await getServerSession(authOptions)
-    
-    if (!session) {
-      return NextResponse.json({ error: "Não autenticado" }, { status: 401 })
-    }
-
-    return NextResponse.json({
-      user: session.user,
-      debug: {
-        hasId: !!(session.user as any).id,
-        hasRole: !!(session.user as any).role,
-        hasOrgId: !!(session.user as any).orgId,
-        role: (session.user as any).role,
-        orgId: (session.user as any).orgId
-      }
-    })
-  } catch (error) {
-    console.error("Erro ao buscar sessão:", error)
-    return NextResponse.json({ error: "Erro interno" }, { status: 500 })
-  }
+  const auth = await requireAuth()
+  if (!auth.ok) return auth.response
+  const user = await prisma.user.findUnique({
+    where: { id: auth.ctx.userId },
+    select: { id: true, name: true, email: true, image: true, password: true },
+  })
+  if (!user) return NextResponse.json({ error: "Não autenticado" }, { status: 401 })
+  const { password, ...rest } = user
+  return NextResponse.json({
+    user: { ...rest, role: auth.ctx.role, orgId: auth.ctx.orgId, hasPassword: Boolean(password) },
+  })
 }

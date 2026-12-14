@@ -11,6 +11,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 export default function SetPasswordPage() {
   const [password, setPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
+  const [currentPassword, setCurrentPassword] = useState("")
+  const [hasPassword, setHasPassword] = useState(false)
   const [error, setError] = useState("")
   const [isLoading, setIsLoading] = useState(false)
   const router = useRouter()
@@ -24,11 +26,20 @@ export default function SetPasswordPage() {
     }
   }, [status, router])
 
+  // Se a conta já tem senha, a troca exige a senha atual.
+  useEffect(() => {
+    if (status !== "authenticated") return
+    fetch("/api/me")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => setHasPassword(Boolean(data?.user?.hasPassword)))
+      .catch(() => undefined)
+  }, [status])
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError("")
-    if (password.length < 6) {
-      setError("A senha deve ter pelo menos 6 caracteres.")
+    if (password.length < 8) {
+      setError("A senha deve ter pelo menos 8 caracteres.")
       return
     }
     if (password !== confirmPassword) {
@@ -39,7 +50,7 @@ export default function SetPasswordPage() {
     const res = await fetch("/api/auth/set-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ password, ...(hasPassword ? { currentPassword } : {}) }),
     })
     setIsLoading(false)
     if (res.ok) {
@@ -107,9 +118,18 @@ export default function SetPasswordPage() {
           </div>
 
           <form className="space-y-4" onSubmit={handleSubmit}>
+            {hasPassword && (
+              <Input
+                type="password"
+                placeholder="Senha atual"
+                value={currentPassword}
+                onChange={e => setCurrentPassword(e.target.value)}
+                required
+              />
+            )}
             <Input
               type="password"
-              placeholder="Nova senha"
+              placeholder="Nova senha (mínimo de 8 caracteres)"
               value={password}
               onChange={e => setPassword(e.target.value)}
               required

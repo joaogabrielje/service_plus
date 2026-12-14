@@ -8,8 +8,6 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Shield } from "lucide-react";
 
 export default function EditOrganizationPage() {
-  const params = useParams();
-  const router = useRouter();
   const permissions = usePermissions();
 
   // Verificar se tem permissão para editar organizações
@@ -29,13 +27,20 @@ export default function EditOrganizationPage() {
       </div>
     );
   }
+  return <EditOrganizationPageContent />
+}
+
+function EditOrganizationPageContent() {
+  const params = useParams();
+  const router = useRouter();
+  const permissions = usePermissions();
   const [org, setOrg] = React.useState<any | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [orgUsers, setOrgUsers] = React.useState<any[]>([]);
   const [allUsers, setAllUsers] = React.useState<any[]>([]);
   const [showLinkModal, setShowLinkModal] = React.useState(false);
   const [selectedUser, setSelectedUser] = React.useState('');
-  const [selectedRole, setSelectedRole] = React.useState('USER');
+  const [selectedRole, setSelectedRole] = React.useState("EMPLOYEE");
 
   // Estados e cidades para select dinâmico
   const estados = [
@@ -128,7 +133,8 @@ export default function EditOrganizationPage() {
     if (res.ok) {
       router.push("/dashboard/organizations");
     } else {
-      alert("Erro ao salvar alterações");
+      const data = await res.json().catch(() => ({}));
+      alert(data.error || "Erro ao salvar alterações");
     }
   };
 
@@ -149,7 +155,7 @@ export default function EditOrganizationPage() {
       if (res.ok) {
         setShowLinkModal(false);
         setSelectedUser('');
-        setSelectedRole('USER');
+        setSelectedRole('EMPLOYEE');
         loadOrgUsers(); // Recarregar lista de usuários
         alert('Usuário vinculado com sucesso!');
       } else {
@@ -250,7 +256,7 @@ export default function EditOrganizationPage() {
           {/* Logo */}
           <div>
             <label htmlFor="logo" className="block text-sm font-medium mb-1">Logo (arquivo)</label>
-            <input id="logo" name="logo" type="file" accept="image/*" className="w-full border border-border rounded px-3 py-2" />
+            <input id="logo" name="logo" type="file" accept="image/png,image/jpeg,image/webp" className="w-full border border-border rounded px-3 py-2" />
             {org.logoUrl && (
               <img src={org.logoUrl} alt="Logo" className="mt-2 h-12" />
             )}
@@ -345,7 +351,7 @@ export default function EditOrganizationPage() {
                   onChange={(e) => setSelectedRole(e.target.value)}
                   className="w-full border border-gray-300 rounded px-3 py-2"
                 >
-                  <option value="USER">Usuário</option>
+                  <option value="EMPLOYEE">Funcionário</option>
                   <option value="ADMIN">Administrador</option>
                   <option value="EXTERNAL">Externo</option>
                 </select>
@@ -366,7 +372,7 @@ export default function EditOrganizationPage() {
                 onClick={() => {
                   setShowLinkModal(false);
                   setSelectedUser('');
-                  setSelectedRole('USER');
+                  setSelectedRole('EMPLOYEE');
                 }}
                 className="bg-gray-300 text-gray-700 px-4 py-2 rounded hover:bg-gray-400 transition"
               >

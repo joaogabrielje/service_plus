@@ -1,47 +1,67 @@
-import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { NextResponse } from "next/server"
+import { prisma } from "@/lib/prisma"
+import { requireAuth } from "@/lib/authz"
+import { linkRequestCreateSchema, parseJson } from "@/lib/validation"
 
-export async function POST(req: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.email) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+// Minhas solicitações de vínculo (para a tela de acesso externo).
+export async function GET() {
+  const auth = await requireAuth()
+  if (!auth.ok) return auth.response
 
-  // Busca o usuário pelo email
-  const user = await prisma.user.findUnique({
-    where: { email: session.user.email }
-  });
-  if (!user) {
-    return NextResponse.json({ error: "Usuário não encontrado" }, { status: 404 });
-  }
-
-  const { orgId } = await req.json();
-  if (!orgId) {
-    return NextResponse.json({ error: "orgId is required" }, { status: 400 });
-  }
-
-  // Verifica se já existe solicitação pendente
-  const existing = await prisma.organizationLinkRequest.findFirst({
-    where: {
-      userId: user.id,
-      orgId,
-      status: "PENDING",
+  const requests = await prisma.organizationLinkRequest.findMany({
+    where: { userId: auth.ctx.userId },
+    select: {
+      id: true,
+      status: true,
+      createdAt: true,
+      organization: { select: { id: true, name: true } },
     },
-  });
-  if (existing) {
-    return NextResponse.json({ error: "Solicitação já enviada" }, { status: 409 });
+    orderBy: { createdAt: "desc" },
+    take: 20,
+  })
+  return NextResponse.json({ requests })
+}
+
+// Usuário logado pede para entrar numa empresa, informando o CNPJ dela.
+export async function POST(request: Request) {
+  const auth = await requireAuth()
+  if (!auth.ok) return auth.response
+
+  const parsed = await parseJson(request, linkRequestCreateSchema)
+  if (!parsed.ok) return parsed.response
+
+  try {
+    const digits = parsed.data.cnpj?.replace(/\D/g, "")
+    const org = await prisma.organization.findFirst({
+      where: {
+        isDeleted: false,
+        status: "ACTIVE",
+        ...(parsed.data.orgId
+          ? { id: parsed.data.orgId }
+          : { OR: [{ cnpj: digits }, { cnpj: parsed.data.cnpj }] }),
+      },
+      select: { id: true, name: true },
+    })
+    if (!org) return NextResponse.json({ error: "Empresa não encontrada" }, { status: 404 })
+
+    const member = await prisma.membership.findFirst({
+      where: { userId: auth.ctx.userId, orgId: org.id, isDeleted: false, status: "ACTIVE" },
+      select: { id: true },
+    })
+    if (member) return NextResponse.json({ error: "Você já faz parte desta empresa" }, { status: 409 })
+
+    const existing = await prisma.organizationLinkRequest.findFirst({
+      where: { userId: auth.ctx.userId, orgId: org.id, status: "PENDING" },
+    })
+    if (existing) return NextResponse.json({ error: "Solicitação já enviada" }, { status: 409 })
+
+    const linkRequest = await prisma.organizationLinkRequest.create({
+      data: { userId: auth.ctx.userId, orgId: org.id, status: "PENDING" },
+      select: { id: true, status: true },
+    })
+    return NextResponse.json({ success: true, linkRequest, organization: org }, { status: 201 })
+  } catch (error) {
+    console.error("Error creating link request:", error instanceof Error ? error.message : error)
+    return NextResponse.json({ error: "Erro ao enviar solicitação" }, { status: 500 })
   }
-
-  // Cria solicitação
-  const linkRequest = await prisma.organizationLinkRequest.create({
-    data: {
-      userId: user.id,
-      orgId,
-      status: "PENDING",
-    },
-  });
-
-  return NextResponse.json({ success: true, linkRequest });
 }

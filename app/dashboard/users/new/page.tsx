@@ -1,28 +1,27 @@
 "use client";
-import { RegisterForm } from "@/components/register-form";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import React, { useEffect, useState } from "react";
-import { useSession } from "next-auth/react";
+import React, { useCallback, useEffect, useState } from "react";
+import { InviteUserForm } from "@/components/invite-user-form";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Shield } from "lucide-react";
+import { usePermissions } from "@/lib/usePermissions";
 
-function UsersList() {
-  const [users, setUsers] = useState<Array<{ id: string; name: string; email: string; role?: string }>>([]);
+function UsersList({ refreshKey }: { refreshKey: number }) {
+  const [users, setUsers] = useState<Array<{ id: string; name: string; email: string }>>([]);
   useEffect(() => {
     fetch("/api/users")
-      .then(res => res.json())
-      .then(data => setUsers(data));
-  }, []);
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => setUsers(Array.isArray(data) ? data : []));
+  }, [refreshKey]);
   return (
     <div className="p-6">
-      <h2 className="text-lg font-bold mb-4">Usuários Cadastrados</h2>
       {users.length === 0 ? (
         <p className="text-muted-foreground">Nenhum usuário cadastrado ainda.</p>
       ) : (
         <ul className="space-y-3">
-          {users.map(user => (
+          {users.map((user) => (
             <li key={user.id} className="border rounded p-3 flex flex-col">
               <span className="font-semibold">{user.name}</span>
               <span className="text-xs text-muted-foreground">{user.email}</span>
-              {user.role && <span className="text-xs text-muted-foreground">Papel: {user.role}</span>}
             </li>
           ))}
         </ul>
@@ -32,21 +31,27 @@ function UsersList() {
 }
 
 export default function NewUserPage() {
-  // Obter orgId do usuário logado (dono/admin)
-  const { data: session } = useSession();
+  const permissions = usePermissions();
+  const [refreshKey, setRefreshKey] = useState(0);
+  const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
+
+  if (!permissions.canManageUsers) {
+    return (
+      <Alert>
+        <Shield className="h-4 w-4" />
+        <AlertDescription>Apenas administradores da empresa podem cadastrar usuários.</AlertDescription>
+      </Alert>
+    );
+  }
 
   return (
-    <div className="p-8 min-h-screen flex flex-col md:flex-row gap-8 items-stretch justify-center">
-      <div className="w-full md:w-1/2 h-full flex flex-col justify-center items-stretch gap-8">
-        <div className="w-full h-full flex flex-col justify-center">
-          <div className="w-full h-full flex items-center">
-            <RegisterForm isAdminForm={true} />
-          </div>
-        </div>
+    <div className="p-8 flex flex-col md:flex-row gap-8 items-stretch justify-center">
+      <div className="w-full md:w-1/2">
+        <InviteUserForm onCreated={refresh} />
       </div>
-      <div className="w-full md:w-1/2 h-full flex flex-col overflow-y-auto">
-        <h2 className="text-2xl font-bold mb-4">Usuários Cadastrados</h2>
-        <UsersList />
+      <div className="w-full md:w-1/2 overflow-y-auto">
+        <h2 className="text-2xl font-bold mb-4">Usuários da Empresa</h2>
+        <UsersList refreshKey={refreshKey} />
       </div>
     </div>
   );

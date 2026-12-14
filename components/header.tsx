@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useSession } from "next-auth/react"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -17,12 +18,8 @@ export function DashboardHeader() {
       .slice(0, 2)
   }
 
-  const isOwner = (session?.user as any)?.role === "OWNER";
+  const isOwner = session?.user?.role === "OWNER"
   
-  // Debug: log session data
-  console.log('Session data:', session);
-  console.log('User role:', (session?.user as any)?.role);
-  console.log('Is owner:', isOwner);
 
   return (
     <header className="bg-background border-b border-border px-6 sticky top-0 z-30" style={{ height: '65px' }}>
@@ -30,8 +27,8 @@ export function DashboardHeader() {
         <div className="flex items-center gap-4">
           <h1 className="text-2xl font-bold text-foreground">Dashboard</h1>
           {isOwner && (
-            <Button type="button" variant="outline" className="border border-secondary">
-              <a href="/dashboard/organizations">Gerenciar Empresas</a>
+            <Button asChild variant="outline" className="border border-secondary">
+              <Link href="/dashboard/organizations">Gerenciar Empresas</Link>
             </Button>
           )}
         </div>

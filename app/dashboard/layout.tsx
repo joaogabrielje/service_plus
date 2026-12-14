@@ -5,7 +5,6 @@ import { authOptions } from "@/lib/auth"
 import { Sidebar } from "@/components/sidebar"
 import { DashboardHeader } from "@/components/header"
 import { ReadonlyBanner } from "@/components/readonly-banner"
-import { prisma } from "@/lib/prisma"
 
 export default async function DashboardLayout({
   children,
@@ -14,30 +13,10 @@ export default async function DashboardLayout({
 }) {
   const session = await getServerSession(authOptions)
 
-  if (!session) {
+  // Sem sessão válida (ou conta desativada): volta para o login.
+  if (!session?.user?.id) {
     redirect("/auth/login")
   }
-
-  // Verifica vínculo do usuário
-  const userEmail = session.user?.email ?? undefined
-  let memberships: any[] = []
-  if (userEmail) {
-    const user = await prisma.user.findUnique({
-      where: { email: userEmail },
-    })
-    if (user) {
-      memberships = await prisma.membership.findMany({
-        where: {
-          userId: user.id,
-          isDeleted: false,
-          status: "ACTIVE",
-        },
-      })
-    }
-  }
-
-  // Passa flag para páginas internas
-  const isLimited = memberships.length === 0
 
   return (
     <div className="min-h-screen bg-background">
@@ -46,7 +25,7 @@ export default async function DashboardLayout({
         <DashboardHeader />
         <main className="p-6">
           <ReadonlyBanner />
-          {React.cloneElement(children as React.ReactElement, { isLimited })}
+          {children}
         </main>
       </div>
     </div>

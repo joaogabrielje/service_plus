@@ -1,151 +1,104 @@
-import { NextRequest, NextResponse } from "next/server"
-import { getServerSession } from "next-auth/next"
-import { authOptions } from "@/lib/auth"
+import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { canAssignRole, requireAuth, type AuthContext } from "@/lib/authz"
+import { companyUserUpdateSchema, parseJson } from "@/lib/validation"
 
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+const MANAGERS = ["ADMIN", "OWNER"] as const
+
+/** Vínculo do usuário alvo na empresa de quem chama (ADMIN) ou em qualquer empresa (OWNER). */
+async function findTargetMemberships(ctx: AuthContext, targetUserId: string) {
+  return prisma.membership.findMany({
+    where: {
+      userId: targetUserId,
+      isDeleted: false,
+      ...(ctx.role === "OWNER" ? {} : { orgId: ctx.orgId ?? "__none__" }),
+    },
+  })
+}
+
+export async function PATCH(request: Request, { params }: { params: { id: string } }) {
+  const auth = await requireAuth({ org: true, roles: MANAGERS })
+  if (!auth.ok) return auth.response
+  const { ctx } = auth
+
+  const parsed = await parseJson(request, companyUserUpdateSchema)
+  if (!parsed.ok) return parsed.response
+  const { status, role } = parsed.data
+
+  if (params.id === ctx.userId) {
+    return NextResponse.json({ error: "Você não pode alterar o próprio usuário aqui" }, { status: 400 })
+  }
+
   try {
-    const session = await getServerSession(authOptions)
-    
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
+    const memberships = await findTargetMemberships(ctx, params.id)
+    if (ctx.role !== "OWNER" && memberships.length === 0) {
+      return NextResponse.json({ error: "Usuário não encontrado na sua empresa" }, { status: 404 })
+    }
+    if (memberships.some((m) => m.role === "OWNER")) {
+      return NextResponse.json({ error: "O proprietário não pode ser alterado aqui" }, { status: 403 })
     }
 
-    const userId = session.user.id
-    const userRole = (session.user as any)?.role
-    const userOrgId = (session.user as any)?.orgId
-    const targetUserId = params.id
-
-    // Verificar se tem permissão para gerenciar usuários
-    if (userRole !== "ADMIN" && userRole !== "OWNER") {
-      return NextResponse.json({ error: "Sem permissão para gerenciar usuários" }, { status: 403 })
-    }
-
-    const { status, role } = await request.json()
-
-    // Verificar se o usuário alvo pertence à mesma organização (se for admin)
-    if (userRole === "ADMIN") {
-      const targetUserMembership = await prisma.membership.findFirst({
-        where: {
-          userId: targetUserId,
-          orgId: userOrgId,
-          isDeleted: false
-        }
-      })
-
-      if (!targetUserMembership) {
-        return NextResponse.json({ error: "Usuário não encontrado na sua organização" }, { status: 404 })
-      }
-    }
-
-    // Atualizar status do usuário se fornecido
     if (status) {
-      if (!["ACTIVE", "INACTIVE"].includes(status)) {
-        return NextResponse.json({ error: "Status inválido" }, { status: 400 })
+      if (ctx.role === "OWNER") {
+        // OWNER ativa/desativa a conta inteira.
+        await prisma.user.update({ where: { id: params.id }, data: { status } })
+      } else {
+        // ADMIN só ativa/desativa o vínculo com a própria empresa.
+        await prisma.membership.updateMany({
+          where: { userId: params.id, orgId: ctx.orgId!, isDeleted: false },
+          data: { status },
+        })
       }
-
-      await prisma.user.update({
-        where: { id: targetUserId },
-        data: { status }
-      })
     }
 
-    // Atualizar role se fornecido
     if (role) {
-      if (!["ADMIN", "EMPLOYEE"].includes(role)) {
-        return NextResponse.json({ error: "Função inválida" }, { status: 400 })
-      }
-
-      const whereClause = userRole === "ADMIN" 
-        ? { userId: targetUserId, orgId: userOrgId, isDeleted: false }
-        : { userId: targetUserId, isDeleted: false }
-
+      if (!canAssignRole(ctx, role)) return NextResponse.json({ error: "Função inválida" }, { status: 400 })
       await prisma.membership.updateMany({
-        where: whereClause,
-        data: { role }
+        where: { id: { in: memberships.map((m) => m.id) } },
+        data: { role },
       })
     }
 
     return NextResponse.json({ message: "Usuário atualizado com sucesso" })
   } catch (error) {
-    console.error("Error updating user:", error)
+    console.error("Error updating user:", error instanceof Error ? error.message : error)
     return NextResponse.json({ error: "Erro interno do servidor" }, { status: 500 })
   }
 }
 
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
+  const auth = await requireAuth({ org: true, roles: MANAGERS })
+  if (!auth.ok) return auth.response
+  const { ctx } = auth
+
+  if (params.id === ctx.userId) {
+    return NextResponse.json({ error: "Não é possível excluir seu próprio usuário" }, { status: 400 })
+  }
+
   try {
-    const session = await getServerSession(authOptions)
-    
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
+    const memberships = await findTargetMemberships(ctx, params.id)
+    if (ctx.role !== "OWNER" && memberships.length === 0) {
+      return NextResponse.json({ error: "Usuário não encontrado na sua empresa" }, { status: 404 })
+    }
+    if (memberships.some((m) => m.role === "OWNER")) {
+      return NextResponse.json({ error: "O proprietário não pode ser removido aqui" }, { status: 403 })
     }
 
-    const userId = session.user.id
-    const userRole = (session.user as any)?.role
-    const userOrgId = (session.user as any)?.orgId
-    const targetUserId = params.id
-
-    // Verificar se tem permissão para gerenciar usuários
-    if (userRole !== "ADMIN" && userRole !== "OWNER") {
-      return NextResponse.json({ error: "Sem permissão para gerenciar usuários" }, { status: 403 })
-    }
-
-    // Não permitir auto-exclusão
-    if (userId === targetUserId) {
-      return NextResponse.json({ error: "Não é possível excluir seu próprio usuário" }, { status: 400 })
-    }
-
-    // Verificar se o usuário alvo pertence à mesma organização (se for admin)
-    if (userRole === "ADMIN") {
-      const targetUserMembership = await prisma.membership.findFirst({
-        where: {
-          userId: targetUserId,
-          orgId: userOrgId,
-          isDeleted: false
-        }
-      })
-
-      if (!targetUserMembership) {
-        return NextResponse.json({ error: "Usuário não encontrado na sua organização" }, { status: 404 })
-      }
-
-      // Marcar membership como deletado em vez de deletar o usuário
+    if (ctx.role === "OWNER") {
+      await prisma.user.update({ where: { id: params.id }, data: { status: "INACTIVE" } })
       await prisma.membership.updateMany({
-        where: {
-          userId: targetUserId,
-          orgId: userOrgId
-        },
-        data: {
-          isDeleted: true,
-          status: "INACTIVE"
-        }
+        where: { userId: params.id },
+        data: { isDeleted: true, status: "INACTIVE" },
       })
-    } else if (userRole === "OWNER") {
-      // Owner pode desativar o usuário completamente
-      await prisma.user.update({
-        where: { id: targetUserId },
-        data: { status: "INACTIVE" }
-      })
-
+    } else {
       await prisma.membership.updateMany({
-        where: { userId: targetUserId },
-        data: {
-          isDeleted: true,
-          status: "INACTIVE"
-        }
+        where: { userId: params.id, orgId: ctx.orgId! },
+        data: { isDeleted: true, status: "INACTIVE" },
       })
     }
-
     return NextResponse.json({ message: "Usuário removido com sucesso" })
   } catch (error) {
-    console.error("Error deleting user:", error)
+    console.error("Error deleting user:", error instanceof Error ? error.message : error)
     return NextResponse.json({ error: "Erro interno do servidor" }, { status: 500 })
   }
 }

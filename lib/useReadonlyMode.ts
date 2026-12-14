@@ -18,11 +18,6 @@ export const useReadonlyMode = () => {
       const shouldBeReadonly = !userOrgId || !userRole
       setIsReadonlyMode(shouldBeReadonly)
       
-      console.log('Verificação de readonly:', {
-        userOrgId,
-        userRole,
-        shouldBeReadonly
-      })
     }
   }, [session])
 

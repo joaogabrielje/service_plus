@@ -12,30 +12,14 @@ import { Loader2, Clock } from "lucide-react"
 import { format } from "date-fns"
 import { useUserRoleAndOrg } from "@/lib/useUserRoleAndOrg"
 import { Modal } from "@/components/ui/modal"
+import { useRouter } from "next/navigation"
 
 interface AttendanceFormProps {
   onSuccess?: () => void
 }
 
 export function AttendanceForm({ onSuccess }: AttendanceFormProps) {
-  // ...existing code...
-  // DEBUG: Exibir orgId e clientes no console para diagnóstico
-  // Adicione este bloco após todos os hooks:
-  // useEffect(() => {
-  //   console.log('orgId:', orgId)
-  //   console.log('clientes:', customers)
-  // }, [orgId, customers])
-  // Importar useRouter do Next.js
-  // @ts-ignore
-  const router = (typeof window !== 'undefined' && require('next/navigation').useRouter) ? require('next/navigation').useRouter() : null;
-  // ...existing code...
-  // ...existing code...
-  // ...existing code...
-  // Coloque este bloco após todos os hooks:
-  // useEffect(() => {
-  //   console.log('orgId:', orgId)
-  //   console.log('clientes:', customers)
-  // }, [orgId, customers])
+  const router = useRouter()
   const { orgId } = useUserRoleAndOrg();
   const [supportMode, setSupportMode] = useState("")
   const [supportTypeId, setSupportTypeId] = useState("")
@@ -58,11 +42,9 @@ export function AttendanceForm({ onSuccess }: AttendanceFormProps) {
   // Buscar orgId da empresa padrão (pode ser ajustado para empresa selecionada)
   useEffect(() => {
     if (!orgId) {
-      console.log('AttendanceForm: orgId não disponível ainda:', orgId)
       return
     }
     
-    console.log('AttendanceForm: Carregando dados para orgId:', orgId)
     
     async function fetchSupportTypes() {
       try {
@@ -70,7 +52,6 @@ export function AttendanceForm({ onSuccess }: AttendanceFormProps) {
         const data = await res.json()
         if (res.ok) {
           setSupportTypes(data.types)
-          console.log('Support types carregados:', data.types.length, 'tipos')
         }
       } catch (error) {
         console.error('Erro ao carregar support types:', error)
@@ -84,7 +65,6 @@ export function AttendanceForm({ onSuccess }: AttendanceFormProps) {
         const data = await res.json()
         if (res.ok) {
           setCustomers(data.customers)
-          console.log('Clientes carregados:', data.customers.length, 'clientes')
         }
       } catch (error) {
         console.error('Erro ao carregar clientes:', error)
@@ -295,10 +275,7 @@ export function AttendanceForm({ onSuccess }: AttendanceFormProps) {
                 type="button"
                 variant="outline"
                 className="border border-secondary"
-                onClick={() => {
-                  if (router) router.push('/dashboard/customers');
-                  else if (typeof window !== 'undefined') window.location.href = '/dashboard/customers';
-                }}
+                onClick={() => router.push('/dashboard/customers/new')}
                 title="Adicionar novo cliente"
               >
                 +

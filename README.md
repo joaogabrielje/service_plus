@@ -12,7 +12,7 @@ Sistema SaaS completo para gerenciamento de atendimentos e controle de ponto dig
 
 ## 🛠️ Tecnologias
 
-- **Next.js 15** - Framework React com App Router
+- **Next.js 14** - Framework React com App Router
 - **TypeScript** - Tipagem estática
 - **Tailwind CSS** - Estilização utilitária
 - **Prisma** - ORM para PostgreSQL
@@ -22,16 +22,24 @@ Sistema SaaS completo para gerenciamento de atendimentos e controle de ponto dig
 
 ## 📦 Instalação
 
-1. Clone o repositório
-2. Instale as dependências: `npm install`
-3. Configure as variáveis de ambiente no arquivo `.env`:
-   \`\`\`
-   DATABASE_URL="postgresql://username:password@localhost:5432/database_name"
-   NEXTAUTH_URL="http://localhost:3000"
-   NEXTAUTH_SECRET="your-secret-key-here"
-   \`\`\`
-4. Execute as migrações do banco: `npm run db:push`
-5. Inicie o servidor de desenvolvimento: `npm run dev`
+1. Clone o repositório e instale as dependências: `npm install` (já roda `prisma generate`).
+2. Copie `.env.example` para `.env` e preencha:
+   - `DATABASE_URL`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET` (obrigatórias)
+   - `RESEND_API_KEY` e `RESEND_FROM` para os e-mails de convite e de "esqueci a senha"
+   - `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` se quiser login com Google
+3. Aplique as migrações: `npx prisma migrate deploy` (em produção, faça backup do banco antes).
+4. Crie o proprietário da plataforma (uma vez):
+   `OWNER_EMAIL=voce@empresa.com OWNER_PASSWORD='uma-senha-longa' OWNER_ORG_ID=<id-da-empresa> node scripts/create-owner.js`
+5. Inicie: `npm run dev`
+
+## 👥 Papéis
+
+- **Proprietário (OWNER)**: administra a plataforma. Só é criado pelo script acima, nunca pela tela.
+- **Administrador (ADMIN)**: gerencia a própria empresa, convida pessoas e aprova pedidos de acesso.
+- **Funcionário (EMPLOYEE)**: registra atendimentos e usa a fila.
+- **Externo (EXTERNAL)**: acesso limitado aos próprios registros.
+
+Quem se cadastra pela tela pública não entra em empresa nenhuma: pede acesso pelo CNPJ em `/external` ou recebe convite de um administrador.
 
 ## 🗄️ Estrutura do Banco
 
@@ -56,7 +64,9 @@ O sistema utiliza as seguintes tabelas:
 - `npm run build` - Gera build de produção
 - `npm run start` - Inicia servidor de produção
 - `npm run db:generate` - Gera cliente Prisma
-- `npm run db:push` - Aplica mudanças no banco
+- `npm run lint` - Verifica o código
+- `npm run typecheck` - Checa os tipos
+- `npm test` - Roda os testes de permissão e validação
 - `npm run db:studio` - Abre Prisma Studio
 
 ## 📄 Licença

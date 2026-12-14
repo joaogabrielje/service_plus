@@ -1,39 +1,20 @@
+import { NextResponse } from "next/server"
+import { prisma } from "@/lib/prisma"
+import { requireAuth } from "@/lib/authz"
+import { parseOrganizationForm } from "@/lib/organization-form"
 
-import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth/next"
-import { authOptions } from "@/lib/auth"
-import { prisma } from "@/lib/prisma";
-import { validarCNPJ } from "@/utils/validateCnpj";
+export async function GET() {
+  const auth = await requireAuth({ org: true, roles: ["ADMIN", "OWNER"] })
+  if (!auth.ok) return auth.response
+  const { ctx } = auth
 
-export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions)
-    
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
-    }
-
-    const userRole = (session.user as any)?.role
-    const userOrgId = (session.user as any)?.orgId
-
-    // Verificar se tem permissão para ver organizações
-    if (userRole !== "ADMIN" && userRole !== "OWNER") {
-      return NextResponse.json({ error: "Sem permissão para ver organizações" }, { status: 403 })
-    }
-
-    let whereClause: any = {
-      isDeleted: false,
-      status: "ACTIVE"
-    }
-
-    if (userRole === "ADMIN" && userOrgId) {
-      // Admin da empresa: vê apenas sua organização
-      whereClause.id = userOrgId
-    }
-    // Owner vê todas as organizações (sem filtro adicional)
-
     const organizations = await prisma.organization.findMany({
-      where: whereClause,
+      where: {
+        isDeleted: false,
+        status: "ACTIVE",
+        ...(ctx.role === "OWNER" ? {} : { id: ctx.orgId! }),
+      },
       select: {
         id: true,
         name: true,
@@ -42,116 +23,40 @@ export async function GET(request: NextRequest) {
         city: true,
         status: true,
         createdAt: true,
-        _count: {
-          select: {
-            memberships: {
-              where: {
-                isDeleted: false,
-                status: "ACTIVE"
-              }
-            }
-          }
-        }
+        _count: { select: { memberships: { where: { isDeleted: false, status: "ACTIVE" } } } },
       },
-      orderBy: { name: 'asc' }
+      orderBy: { name: "asc" },
     })
-
-    // Formatar dados para retorno
-    const formattedOrganizations = organizations.map(org => ({
-      id: org.id,
-      name: org.name,
-      slug: org.slug,
-      cnpj: org.cnpj,
-      city: org.city,
-      status: org.status,
-      createdAt: org.createdAt,
-      userCount: org._count.memberships
-    }))
-
-    return NextResponse.json({ organizations: formattedOrganizations })
+    return NextResponse.json({
+      organizations: organizations.map(({ _count, ...org }) => ({ ...org, userCount: _count.memberships })),
+    })
   } catch (error) {
-    console.error("Error fetching organizations:", error)
-    return NextResponse.json({ organizations: [] }, { status: 200 })
+    console.error("Error fetching organizations:", error instanceof Error ? error.message : error)
+    return NextResponse.json({ error: "Erro ao buscar empresas" }, { status: 500 })
   }
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAuth({ roles: ["OWNER"] })
+  if (!auth.ok) return auth.response
+
   try {
-    const session = await getServerSession(authOptions)
-    
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
-    }
+    const parsed = parseOrganizationForm(await request.formData())
+    if (!parsed.ok) return parsed.response
 
-    const userRole = (session.user as any)?.role
-
-    // Verificar se tem permissão para criar organizações
-    if (userRole !== "OWNER") {
-      return NextResponse.json({ error: "Sem permissão para criar organizações" }, { status: 403 })
-    }
-
-    const formData = await request.formData();
-    const name = formData.get("name") as string;
-    const cnpj = formData.get("cnpj") as string;
-    const ie = formData.get("ie") as string;
-    const cep = formData.get("cep") as string;
-    const address = formData.get("address") as string;
-    const state = formData.get("state") as string;
-    const city = formData.get("city") as string;
-    const number = formData.get("number") as string;
-    const email = formData.get("email") as string;
-    const phone = formData.get("phone") as string;
-    const primaryColor = formData.get("primaryColor") as string;
-    const secondaryColor = formData.get("secondaryColor") as string;
-    const slug = name ? name.toLowerCase().replace(/\s+/g, "-") : "";
-    console.log('[ORG POST] Dados recebidos:', {
-      name, cnpj, ie, cep, address, state, city, number, email, phone, primaryColor, secondaryColor
-    });
-    // logoUrl removido temporariamente
-    let logoUrl = "";
-
-    // Validação do CNPJ
-    if (!validarCNPJ(cnpj)) {
-      console.log('[ORG POST] CNPJ inválido:', cnpj);
-      return NextResponse.json({ error: "CNPJ inválido" }, { status: 400 });
-    }
-
-    // Verificação de duplicidade
-    const exists = await prisma.organization.findUnique({ where: { cnpj } });
+    const exists = await prisma.organization.findFirst({
+      where: { OR: [{ cnpj: parsed.data.cnpj }, { slug: parsed.data.slug }] },
+      select: { cnpj: true },
+    })
     if (exists) {
-      console.log('[ORG POST] CNPJ já cadastrado:', cnpj);
-      return NextResponse.json({ error: "CNPJ já cadastrado" }, { status: 400 });
+      const msg = exists.cnpj === parsed.data.cnpj ? "CNPJ já cadastrado" : "Já existe uma empresa com este nome"
+      return NextResponse.json({ error: msg }, { status: 400 })
     }
 
-    // Criação da empresa
-    let org = null;
-    try {
-      org = await prisma.organization.create({
-        data: {
-          name,
-          cnpj,
-          ie,
-          cep,
-          address,
-          state,
-          city,
-          number,
-          email,
-          phone,
-          primaryColor,
-          secondaryColor,
-          logoUrl,
-          slug,
-        },
-      });
-      console.log('[ORG POST] Organização criada:', org);
-    } catch (err) {
-      console.log('[ORG POST] Erro ao criar organização:', err);
-      return NextResponse.json({ error: "Erro ao criar organização" }, { status: 500 });
-    }
-
-    return NextResponse.json(org, { status: 201 });
+    const org = await prisma.organization.create({ data: { ...parsed.data, logoUrl: null } })
+    return NextResponse.json(org, { status: 201 })
   } catch (error) {
-    return NextResponse.json({ error: "Erro interno do servidor" }, { status: 500 });
+    console.error("Error creating organization:", error instanceof Error ? error.message : error)
+    return NextResponse.json({ error: "Erro ao criar empresa" }, { status: 500 })
   }
 }

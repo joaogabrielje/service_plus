@@ -1,53 +1,33 @@
-import { type NextRequest, NextResponse } from "next/server"
+import { NextResponse } from "next/server"
 import bcrypt from "bcryptjs"
 import { prisma } from "@/lib/prisma"
+import { parseJson, registerSchema } from "@/lib/validation"
 
-export async function POST(request: NextRequest) {
+// Cadastro público: cria só a conta. Empresa e papel nunca vêm do formulário;
+// o vínculo acontece por convite de um administrador ou por solicitação aprovada.
+export async function POST(request: Request) {
   try {
-    const { name, email, password, orgId, role } = await request.json()
+    const parsed = await parseJson(request, registerSchema)
+    if (!parsed.ok) return parsed.response
+    const { name, email, password } = parsed.data
 
-    if (!name || !email || !password) {
-      return NextResponse.json({ error: "Nome, email e senha são obrigatórios" }, { status: 400 })
-    }
-
-    // Check if user already exists
-    const existingUser = await prisma.user.findUnique({
-      where: { email },
+    const existingUser = await prisma.user.findFirst({
+      where: { email: { equals: email, mode: "insensitive" } },
+      select: { id: true },
     })
-
     if (existingUser) {
-      return NextResponse.json({ error: "Usuário já existe com este email" }, { status: 400 })
+      return NextResponse.json({ error: "Já existe uma conta com este e-mail" }, { status: 400 })
     }
 
-    // Hash password
     const hashedPassword = await bcrypt.hash(password, 12)
-
-    // Create user
     const user = await prisma.user.create({
-      data: {
-        name,
-        email,
-        password: hashedPassword,
-      },
+      data: { name, email, password: hashedPassword },
+      select: { id: true, name: true, email: true },
     })
 
-    // Só vincula membership se orgId for enviado
-    if (orgId) {
-      await prisma.membership.create({
-        data: {
-          userId: user.id,
-          orgId,
-          role: role || "USER"
-        }
-      })
-    }
-
-    // Remove password from response
-    const { password: _, ...userWithoutPassword } = user
-
-    return NextResponse.json({ message: "Usuário criado com sucesso", user: userWithoutPassword }, { status: 201 })
+    return NextResponse.json({ message: "Usuário criado com sucesso", user }, { status: 201 })
   } catch (error) {
-    console.error("Registration error:", error)
+    console.error("Registration error:", error instanceof Error ? error.message : error)
     return NextResponse.json({ error: "Erro interno do servidor" }, { status: 500 })
   }
 }
