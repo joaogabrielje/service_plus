@@ -12,6 +12,9 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
     GoogleProvider({
       clientId: process.env.GOOGLE_CLIENT_ID,
       clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+      // Liga o Google à conta que já existe com o mesmo e-mail (cadastrada com senha).
+      // Só é aceito com e-mail verificado pelo Google (checado no callback signIn).
+      allowDangerousEmailAccountLinking: true,
       authorization: {
         params: {
           prompt: "select_account consent",
@@ -57,7 +60,10 @@ export const authOptions: NextAuthOptions = {
     strategy: "jwt",
   },
   callbacks: {
-    async signIn({ user }) {
+    async signIn({ user, account, profile }) {
+      if (account?.provider === "google" && (profile as { email_verified?: boolean } | undefined)?.email_verified !== true) {
+        return false
+      }
       // Bloqueia contas desativadas (vale para Google e credenciais).
       if (user?.id) {
         const dbUser = await prisma.user.findUnique({ where: { id: user.id }, select: { status: true } })
