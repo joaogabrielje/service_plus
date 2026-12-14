@@ -7,7 +7,8 @@ import { QUEUE_ORDER } from "@/lib/priority"
 import { callableWhere, isQueueManager, myServiceIds } from "@/lib/queue-scope"
 
 // "Chamar próxima": pega, entre as senhas que esta pessoa pode chamar, a de maior prioridade legal
-// e, no mesmo nível, a que entrou antes na fila. Passa para quem clicou e mostra no painel.
+// e, no mesmo nível, a que entrou antes na fila. Passa para quem clicou e mostra no painel
+// como "chamada"; o atendimento começa quando a pessoa chega ao guichê.
 export async function POST(request: Request) {
   const auth = await requireAuth({ org: true })
   if (!auth.ok) return auth.response
@@ -22,6 +23,14 @@ export async function POST(request: Request) {
     const serviceIds = await myServiceIds(ctx.userId, orgId)
     let scope = callableWhere(ctx, serviceIds)
     const onlyService = parsed.data.serviceId
+    const openServices = parsed.data.serviceIds
+    if (!onlyService && openServices && openServices.length > 0) {
+      if (!isQueueManager(ctx) && openServices.some((id) => !serviceIds.includes(id))) {
+        return NextResponse.json({ error: "Você não atende um dos serviços escolhidos" }, { status: 403 })
+      }
+      // Guichê aberto só para alguns serviços: as senhas deles e as encaminhadas a esta pessoa.
+      scope = { OR: [{ targetUserId: ctx.userId }, { serviceId: { in: openServices }, targetUserId: null }] }
+    }
     if (onlyService) {
       if (!isQueueManager(ctx) && !serviceIds.includes(onlyService)) {
         return NextResponse.json({ error: "Você não atende este serviço" }, { status: 403 })
@@ -42,7 +51,8 @@ export async function POST(request: Request) {
       const taken = await prisma.queue.updateMany({
         where: { id: next.id, status: "WAITING", isDeleted: false },
         data: {
-          status: "IN_PROGRESS",
+          // Fica "chamada" no painel até o atendente iniciar o atendimento ou marcar que não veio.
+          status: "CALLED",
           attendantId: ctx.userId,
           calledAt: new Date(),
           counter: parsed.data.counter,

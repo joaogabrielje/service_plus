@@ -28,7 +28,7 @@ export async function GET(request: Request) {
           { orgId, isDeleted: false },
           {
             OR: [
-              { status: { in: ["WAITING", "IN_PROGRESS"] } },
+              { status: { in: ["WAITING", "CALLED", "IN_PROGRESS"] } },
               { status: { in: ["DONE", "NO_SHOW"] }, updatedAt: { gte: startOfToday } },
             ],
           },
@@ -66,7 +66,7 @@ export async function POST(request: Request) {
       if (!customer) return NextResponse.json({ error: "Cliente não encontrado" }, { status: 400 })
 
       const alreadyQueued = await prisma.queue.findFirst({
-        where: { orgId, customerId, isDeleted: false, status: { in: ["WAITING", "IN_PROGRESS"] } },
+        where: { orgId, customerId, isDeleted: false, status: { in: ["WAITING", "CALLED", "IN_PROGRESS"] } },
         select: { id: true, ticketCode: true },
       })
       if (alreadyQueued) {
@@ -134,20 +134,25 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: msg }, { status: 403 })
     }
 
+    // Fluxo dos sistemas de senha: aguardando → chamada (no painel) → em atendimento → encerrada,
+    // ou não compareceu. Chamar direto "em atendimento" (sem passar pelo painel) também vale.
     let attendantId = item.attendantId
     let calledAt = item.calledAt
     let counter = item.counter
     let called = false
-    if (status === "IN_PROGRESS" && !attendantId) attendantId = ctx.userId
-    // Chamar (ou chamar de novo) põe a senha no painel da recepção.
-    if ((status === "IN_PROGRESS" && item.status === "WAITING") || parsed.data.recall) {
-      if (parsed.data.recall && item.status !== "IN_PROGRESS") {
-        return NextResponse.json({ error: "Só dá para chamar de novo quem está em atendimento" }, { status: 400 })
-      }
+    let started = false
+    const fromWaiting = item.status === "WAITING" || item.status === "NO_SHOW"
+    if ((status === "CALLED" || status === "IN_PROGRESS") && !attendantId) attendantId = ctx.userId
+    if (parsed.data.recall && item.status !== "CALLED" && item.status !== "IN_PROGRESS") {
+      return NextResponse.json({ error: "Só dá para chamar de novo uma senha já chamada" }, { status: 400 })
+    }
+    // Chamar (ou chamar de novo) põe a senha no painel da TV.
+    if (((status === "CALLED" || status === "IN_PROGRESS") && fromWaiting) || parsed.data.recall) {
       calledAt = new Date()
       called = !parsed.data.recall
       if (parsed.data.counter) counter = parsed.data.counter
     }
+    if (status === "IN_PROGRESS" && item.status === "CALLED") started = true
     if (status === "WAITING") {
       attendantId = null
       calledAt = null
@@ -171,6 +176,8 @@ export async function PATCH(request: Request) {
     })
     if (called) {
       await recordStep({ queueId: id, action: "CALLED", serviceId: item.serviceId, actorId: ctx.userId })
+    } else if (started) {
+      await recordStep({ queueId: id, action: "STARTED", serviceId: item.serviceId, actorId: ctx.userId })
     } else if ((status === "DONE" || status === "NO_SHOW") && item.status !== status) {
       await recordStep({ queueId: id, action: status, serviceId: item.serviceId, actorId: ctx.userId })
     }

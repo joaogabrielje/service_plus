@@ -26,7 +26,7 @@ import {
   type QueueStatus,
 } from "@/components/queue/queue-shared"
 
-const GROUPS: QueueStatus[] = ["IN_PROGRESS", "WAITING", "DONE", "NO_SHOW"]
+const GROUPS: QueueStatus[] = ["CALLED", "IN_PROGRESS", "WAITING", "NO_SHOW", "DONE"]
 
 // Tela do gestor (ADMIN/OWNER): vê todas as filas de uma vez, quanto tempo cada uma espera
 // e quem está atendendo, e pode mexer em qualquer senha.
@@ -72,7 +72,7 @@ export default function GestorPage() {
     run(item.id, "/api/queues", "PATCH", { id: item.id, ...body }, "Não foi possível atualizar")
 
   async function remove(item: QueueItem) {
-    if (!confirm(`Remover a senha ${item.ticketCode ?? ""} da fila?`)) return
+    if (!confirm(`Cancelar a senha ${item.ticketCode ?? ""}? Ela sai da fila.`)) return
     await run(item.id, `/api/queues?id=${encodeURIComponent(item.id)}`, "DELETE", undefined, "Não foi possível remover")
   }
 
@@ -109,7 +109,7 @@ export default function GestorPage() {
         {lanes.map((lane) => {
           const items = queue.filter((q) => inLane(q, lane.id))
           const waiting = items.filter((q) => q.status === "WAITING")
-          const serving = items.filter((q) => q.status === "IN_PROGRESS")
+          const serving = items.filter((q) => q.status === "CALLED" || q.status === "IN_PROGRESS")
           const longest = waiting.reduce((max, q) => Math.max(max, waitingMinutes(q, now)), 0)
           if (lane.id === "general" && items.length === 0 && services.length > 0) return null
           return (
@@ -158,7 +158,7 @@ export default function GestorPage() {
                   const label = priorityLabel(item)
                   const trail = stepsTrail(item)
                   const isBusy = busy === item.id
-                  const open = item.status === "WAITING" || item.status === "IN_PROGRESS"
+                  const open = item.status === "WAITING" || item.status === "CALLED" || item.status === "IN_PROGRESS"
                   return (
                     <div key={item.id} className="rounded-lg border p-3 space-y-3">
                       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -182,17 +182,12 @@ export default function GestorPage() {
                           </div>
                         </div>
                         <div className="flex flex-wrap gap-2">
-                          {item.status === "WAITING" && (
-                            <Button size="sm" disabled={isBusy} onClick={() => patch(item, { status: "IN_PROGRESS" })}>
-                              Chamar
+                          {item.status === "NO_SHOW" && (
+                            <Button size="sm" disabled={isBusy} onClick={() => patch(item, { status: "WAITING" })}>
+                              Reativar senha
                             </Button>
                           )}
-                          {item.status === "IN_PROGRESS" && (
-                            <Button size="sm" disabled={isBusy} onClick={() => patch(item, { status: "DONE" })}>
-                              Concluir
-                            </Button>
-                          )}
-                          {(item.status === "IN_PROGRESS" || item.status === "NO_SHOW") && (
+                          {(item.status === "CALLED" || item.status === "IN_PROGRESS") && (
                             <Button size="sm" variant="outline" disabled={isBusy} onClick={() => patch(item, { status: "WAITING" })}>
                               Devolver à fila
                             </Button>
@@ -209,7 +204,7 @@ export default function GestorPage() {
                           )}
                           {open && (
                             <Button size="sm" variant="ghost" disabled={isBusy} onClick={() => remove(item)}>
-                              Remover
+                              Cancelar senha
                             </Button>
                           )}
                         </div>
