@@ -1,21 +1,13 @@
-import { type NextRequest, NextResponse } from "next/server"
-import { getServerSession } from "next-auth"
-import { authOptions } from "@/lib/auth"
+import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { attendanceScope, requireAuth } from "@/lib/authz"
 import { startOfDay, endOfDay, startOfWeek, endOfWeek, startOfMonth, endOfMonth } from "date-fns"
 
-export async function GET(request: NextRequest) {
+export async function GET() {
+  const auth = await requireAuth()
+  if (!auth.ok) return auth.response
+
   try {
-    const session = await getServerSession(authOptions)
-
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
-    }
-
-    const userId = session.user.id
-    const userRole = (session?.user as any)?.role
-    const userOrgId = (session?.user as any)?.orgId
-
     const now = new Date()
     const todayStart = startOfDay(now)
     const todayEnd = endOfDay(now)
@@ -24,20 +16,8 @@ export async function GET(request: NextRequest) {
     const monthStart = startOfMonth(now)
     const monthEnd = endOfMonth(now)
 
-    // Definir filtro baseado no role
-    let whereClause: any = {}
-    
-    if (userRole === "ADMIN" && userOrgId) {
-      // Admin da empresa: stats de toda a organização
-      whereClause = { orgId: userOrgId }
-    } else if (userRole === "OWNER") {
-      // Owner: stats de tudo
-      whereClause = {}
-    } else {
-      // Funcionário comum: apenas próprios dados
-      whereClause = { userId: userId }
-    }
-
+    // OWNER: tudo; ADMIN: a empresa; demais: só os próprios registros.
+    const whereClause = { ...attendanceScope(auth.ctx), isDeleted: false }
     // Get today's attendances
     const todayAttendances = await prisma.attendance.findMany({
       where: {
@@ -102,7 +82,7 @@ export async function GET(request: NextRequest) {
       },
     })
   } catch (error) {
-    console.error("Error fetching stats:", error)
+    console.error("Error fetching stats:", error instanceof Error ? error.message : error)
     return NextResponse.json({ error: "Erro interno do servidor" }, { status: 500 })
   }
 }

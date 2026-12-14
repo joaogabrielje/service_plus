@@ -9,10 +9,6 @@ import { useSession } from "next-auth/react";
 export default function LinkUserToCompanyPage() {
   const { data: session } = useSession();
   const orgId = (session?.user as any)?.orgId || "";
-  console.log('[LinkUserToCompanyPage] session:', session);
-  console.log('[LinkUserToCompanyPage] orgId:', orgId);
-  console.log('[LinkUserToCompanyPage] session:', session);
-  console.log('[LinkUserToCompanyPage] orgId:', orgId);
   const [email, setEmail] = useState<string>("");
   const [password, setPassword] = useState<string>("");
     const [loading, setLoading] = useState(false);
@@ -86,7 +82,8 @@ export default function LinkUserToCompanyPage() {
             </CardHeader>
             <CardContent>
               <ul className="space-y-3 text-muted-foreground">
-                <li>O usuário deve já estar cadastrado no sistema.</li>
+                <li>O usuário deve já estar cadastrado no sistema e ainda não fazer parte de nenhuma empresa.</li>
+                <li>Ele mesmo digita a senha aqui, o que confirma que concorda com o vínculo.</li>
                 <li>Você precisa ser dono ou administrador da empresa para vincular.</li>
                 <li>Após vincular, o usuário terá acesso à sua empresa.</li>
               </ul>

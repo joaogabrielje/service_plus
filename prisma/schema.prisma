@@ -110,11 +110,20 @@ model Organization {
   @@map("organizations")
 }
 
+/// Papel do usuário dentro de uma organização.
+/// OWNER = administrador da plataforma (vê todas as empresas). Só é criado por script, nunca pela API.
+enum MembershipRole {
+  OWNER
+  ADMIN
+  EMPLOYEE
+  EXTERNAL
+}
+
 model Membership {
   id        String    @id @default(dbgenerated("gen_random_uuid()"))
   userId    String    @map("user_id")
   orgId     String    @map("org_id")
-  role      String
+  role      MembershipRole @default(EMPLOYEE)
   permissions Json?
   isDeleted   Boolean @default(false)
   status    String    @default("ACTIVE")

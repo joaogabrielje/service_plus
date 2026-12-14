@@ -1,16 +1,13 @@
 "use client";
 import React from "react";
-import { RegisterForm } from "@/components/register-form";
 import { ReadonlyWrapper } from "@/components/readonly-wrapper";
 
 export default function UsersPage() {
-  const [showModal, setShowModal] = React.useState(false);
-
   const [users, setUsers] = React.useState<Array<{ id: string; name: string; email: string; role?: string }>>([]);
   React.useEffect(() => {
     fetch("/api/users")
-      .then(res => res.json())
-      .then(data => setUsers(data));
+      .then(res => (res.ok ? res.json() : []))
+      .then(data => setUsers(Array.isArray(data) ? data : []));
   }, []);
 
   return (

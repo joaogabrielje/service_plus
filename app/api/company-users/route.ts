@@ -1,175 +1,132 @@
-import { NextRequest, NextResponse } from "next/server"
-import { getServerSession } from "next-auth/next"
-import { authOptions } from "@/lib/auth"
+import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import bcrypt from "bcryptjs"
+import { canAssignRole, canManageOrg, requireAuth, resolveOrgId } from "@/lib/authz"
+import { companyUserCreateSchema, parseJson } from "@/lib/validation"
+import { createPasswordResetToken, INVITE_TOKEN_TTL_MINUTES, sendInviteEmail } from "@/lib/password-reset"
 
-export async function GET(request: NextRequest) {
+const MANAGERS = ["ADMIN", "OWNER"] as const
+
+export async function GET(request: Request) {
+  const auth = await requireAuth({ org: true, roles: MANAGERS })
+  if (!auth.ok) return auth.response
+  const { ctx } = auth
+
+  const requested = new URL(request.url).searchParams.get("orgId")
+  // OWNER sem empresa escolhida vê todos os usuários da plataforma.
+  const ownerSeesAll = ctx.role === "OWNER" && (!requested || requested === "all")
+
   try {
-    const session = await getServerSession(authOptions)
-    
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
-    }
-
-    const userId = session.user.id
-    const userRole = (session.user as any)?.role
-    const userOrgId = (session.user as any)?.orgId
-
-    // Verificar se tem permissão para gerenciar usuários
-    if (userRole !== "ADMIN" && userRole !== "OWNER") {
-      return NextResponse.json({ error: "Sem permissão para gerenciar usuários" }, { status: 403 })
-    }
-
-    let whereClause: any = {}
-
-    if (userRole === "ADMIN" && userOrgId) {
-      // Admin da empresa: vê apenas usuários da sua organização
-      whereClause = {
-        memberships: {
-          some: {
-            orgId: userOrgId,
-            isDeleted: false
-          }
-        }
-      }
-    } else if (userRole === "OWNER") {
-      // Owner: vê todos os usuários
-      whereClause = {}
-    }
-
-    const users = await prisma.user.findMany({
-      where: whereClause,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        status: true,
-        createdAt: true,
-        memberships: {
-          where: {
-            isDeleted: false,
-            status: "ACTIVE",
-            ...(userRole === "ADMIN" && userOrgId ? { orgId: userOrgId } : {})
+    if (ownerSeesAll) {
+      const users = await prisma.user.findMany({
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          status: true,
+          createdAt: true,
+          memberships: {
+            where: { isDeleted: false },
+            select: { role: true, orgId: true, organization: { select: { name: true } } },
+            orderBy: { createdAt: "asc" },
           },
-          select: {
-            role: true,
-            orgId: true,
-            organization: {
-              select: {
-                name: true
-              }
-            }
-          }
         },
-        sessions: {
-          orderBy: { expires: 'desc' },
-          take: 1,
-          select: { expires: true }
-        }
+        orderBy: { createdAt: "desc" },
+      })
+      return NextResponse.json({
+        users: users.map((u) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          status: u.status,
+          createdAt: u.createdAt,
+          role: u.memberships[0]?.role ?? null,
+          organizationId: u.memberships[0]?.orgId ?? null,
+          organizationName: u.memberships[0]?.organization?.name ?? null,
+        })),
+      })
+    }
+
+    const orgId = resolveOrgId(ctx, requested)
+    if (!orgId || !canManageOrg(ctx, orgId)) {
+      return NextResponse.json({ error: "Sem permissão para esta empresa" }, { status: 403 })
+    }
+    const memberships = await prisma.membership.findMany({
+      where: { orgId, isDeleted: false },
+      include: {
+        user: { select: { id: true, name: true, email: true, status: true, createdAt: true } },
+        organization: { select: { name: true } },
       },
-      orderBy: { createdAt: 'desc' }
+      orderBy: { createdAt: "desc" },
     })
-
-    // Formatar dados para retorno
-    const formattedUsers = users.map(user => ({
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      status: user.status,
-      createdAt: user.createdAt,
-      role: user.memberships[0]?.role || "EMPLOYEE",
-      organizationName: user.memberships[0]?.organization?.name,
-      lastLogin: user.sessions[0]?.expires ? new Date(user.sessions[0].expires.getTime() - 30 * 24 * 60 * 60 * 1000) : null
-    }))
-
-    return NextResponse.json({ users: formattedUsers })
+    return NextResponse.json({
+      users: memberships.map((m) => ({
+        id: m.user.id,
+        name: m.user.name,
+        email: m.user.email,
+        status: m.status === "ACTIVE" && m.user.status === "ACTIVE" ? "ACTIVE" : "INACTIVE",
+        createdAt: m.user.createdAt,
+        role: m.role,
+        organizationId: m.orgId,
+        organizationName: m.organization.name,
+      })),
+    })
   } catch (error) {
-    console.error("Error fetching company users:", error)
+    console.error("Error fetching company users:", error instanceof Error ? error.message : error)
     return NextResponse.json({ error: "Erro interno do servidor" }, { status: 500 })
   }
 }
 
-export async function POST(request: NextRequest) {
+// Cria o usuário sem senha e envia um convite por e-mail para ele definir a própria senha.
+export async function POST(request: Request) {
+  const auth = await requireAuth({ org: true, roles: MANAGERS })
+  if (!auth.ok) return auth.response
+  const { ctx } = auth
+
+  const parsed = await parseJson(request, companyUserCreateSchema)
+  if (!parsed.ok) return parsed.response
+  const { name, email, role } = parsed.data
+
+  const orgId = resolveOrgId(ctx, parsed.data.orgId)
+  if (!orgId || !canManageOrg(ctx, orgId)) {
+    return NextResponse.json({ error: "Selecione uma empresa válida" }, { status: 400 })
+  }
+  if (!canAssignRole(ctx, role)) {
+    return NextResponse.json({ error: "Função inválida" }, { status: 400 })
+  }
+
   try {
-    const session = await getServerSession(authOptions)
-    
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
-    }
-
-    const userId = session.user.id
-    const userRole = (session.user as any)?.role
-    const userOrgId = (session.user as any)?.orgId
-
-    // Verificar se tem permissão para criar usuários
-    if (userRole !== "ADMIN" && userRole !== "OWNER") {
-      return NextResponse.json({ error: "Sem permissão para criar usuários" }, { status: 403 })
-    }
-
-    const { name, email, role } = await request.json()
-
-    // Validações
-    if (!name || !email || !role) {
-      return NextResponse.json({ error: "Nome, email e função são obrigatórios" }, { status: 400 })
-    }
-
-    if (!["ADMIN", "EMPLOYEE"].includes(role)) {
-      return NextResponse.json({ error: "Função inválida" }, { status: 400 })
-    }
-
-    // Verificar se o email já existe
-    const existingUser = await prisma.user.findUnique({
-      where: { email }
+    const existingUser = await prisma.user.findFirst({
+      where: { email: { equals: email, mode: "insensitive" } },
+      select: { id: true },
     })
-
     if (existingUser) {
-      return NextResponse.json({ error: "Email já está em uso" }, { status: 400 })
+      return NextResponse.json(
+        { error: "Este e-mail já tem conta. Peça para a pessoa solicitar vínculo com a empresa." },
+        { status: 400 },
+      )
     }
 
-    // Determinar orgId para o novo usuário
-    let targetOrgId = userOrgId
+    const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } })
+    if (!org) return NextResponse.json({ error: "Empresa não encontrada" }, { status: 404 })
 
-    if (userRole === "OWNER" && !targetOrgId) {
-      return NextResponse.json({ error: "Organização não especificada" }, { status: 400 })
-    }
-
-    // Gerar senha temporária
-    const tempPassword = Math.random().toString(36).slice(-8) + Math.random().toString(36).slice(-8)
-    const hashedPassword = await bcrypt.hash(tempPassword, 12)
-
-    // Criar usuário
-    const newUser = await prisma.user.create({
-      data: {
-        name,
-        email,
-        password: hashedPassword,
-        status: "ACTIVE"
-      }
+    const newUser = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({ data: { name, email, status: "ACTIVE" } })
+      await tx.membership.create({ data: { userId: user.id, orgId, role, status: "ACTIVE" } })
+      return user
     })
 
-    // Criar membership
-    await prisma.membership.create({
-      data: {
-        userId: newUser.id,
-        orgId: targetOrgId,
-        role,
-        status: "ACTIVE",
-        isDeleted: false
-      }
-    })
+    const token = await createPasswordResetToken(newUser.id, INVITE_TOKEN_TTL_MINUTES)
+    const inviteSent = await sendInviteEmail(newUser.email, org.name, token)
 
-    return NextResponse.json({ 
-      message: "Usuário criado com sucesso",
-      user: {
-        id: newUser.id,
-        name: newUser.name,
-        email: newUser.email,
-        tempPassword // Em produção, envie por email
-      }
+    return NextResponse.json({
+      message: inviteSent
+        ? "Usuário criado. Enviamos um convite por e-mail para ele criar a senha."
+        : "Usuário criado, mas o e-mail de convite não foi enviado. Peça para ele usar \"Esqueceu a senha?\" na tela de login.",
+      inviteSent,
+      user: { id: newUser.id, name: newUser.name, email: newUser.email },
     })
   } catch (error) {
-    console.error("Error creating company user:", error)
+    console.error("Error creating company user:", error instanceof Error ? error.message : error)
     return NextResponse.json({ error: "Erro interno do servidor" }, { status: 500 })
   }
 }

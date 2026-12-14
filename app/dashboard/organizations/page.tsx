@@ -8,8 +8,6 @@ import { Shield } from "lucide-react";
 
 export default function OrganizationsPage() {
   const permissions = usePermissions();
-  const [empresas, setEmpresas] = React.useState<any[]>([]);
-  const [loading, setLoading] = React.useState(true);
 
   // Verificar se tem permissão para gerenciar organizações
   if (!permissions.isOwner) {
@@ -28,6 +26,13 @@ export default function OrganizationsPage() {
       </div>
     );
   }
+  return <OrganizationsPageContent />
+}
+
+function OrganizationsPageContent() {
+  const permissions = usePermissions();
+  const [empresas, setEmpresas] = React.useState<any[]>([]);
+  const [loading, setLoading] = React.useState(true);
 
   React.useEffect(() => {
     fetch("/api/organizations")

@@ -25,6 +25,11 @@ export default function NewOrganizationPage() {
       </div>
     );
   }
+  return <NewOrganizationPageContent />
+}
+
+function NewOrganizationPageContent() {
+  const permissions = usePermissions();
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
@@ -35,7 +40,8 @@ export default function NewOrganizationPage() {
     if (res.ok) {
       window.location.href = "/dashboard/organizations";
     } else {
-      alert("Erro ao cadastrar empresa");
+      const data = await res.json().catch(() => ({}));
+      alert(data.error || "Erro ao cadastrar empresa");
     }
   };
 
@@ -175,7 +181,7 @@ export default function NewOrganizationPage() {
           {/* Logo */}
           <div>
             <label htmlFor="logo" className="block text-sm font-medium mb-1">Logo (arquivo)</label>
-            <input id="logo" name="logo" type="file" accept="image/*" className="w-full border border-border rounded px-3 py-2" />
+            <input id="logo" name="logo" type="file" accept="image/png,image/jpeg,image/webp" className="w-full border border-border rounded px-3 py-2" />
           </div>
           <div className="flex gap-2 mt-6">
             <button type="submit" className="bg-blue-600 text-white px-5 py-2 rounded-lg shadow hover:bg-blue-700 hover:scale-105 transition-all font-semibold">Cadastrar</button>

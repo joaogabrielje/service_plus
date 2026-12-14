@@ -1,52 +1,37 @@
-import { NextRequest, NextResponse } from "next/server"
-import { getServerSession } from "next-auth/next"
-import { authOptions } from "@/lib/auth"
+import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import { startOfWeek, endOfWeek, startOfMonth, endOfMonth, subMonths, format } from "date-fns"
+import { attendanceScope, requireAuth } from "@/lib/authz"
+import { startOfWeek, endOfWeek, startOfMonth, endOfMonth, subMonths, subWeeks, format } from "date-fns"
 
-export async function GET(request: NextRequest) {
+type Scope = ReturnType<typeof attendanceScope> & { isDeleted: false }
+
+export async function GET(request: Request) {
+  const auth = await requireAuth()
+  if (!auth.ok) return auth.response
+
+  const reportType = new URL(request.url).searchParams.get("type")
+  // OWNER: tudo; ADMIN: a empresa; demais: só os próprios registros.
+  const scope: Scope = { ...attendanceScope(auth.ctx), isDeleted: false }
+  const now = new Date()
+
   try {
-    const session = await getServerSession(authOptions)
-    const { searchParams } = new URL(request.url)
-    const reportType = searchParams.get('type')
-
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
-    }
-
-    const userId = session.user.id
-    const userRole = (session?.user as any)?.role
-    const userOrgId = (session?.user as any)?.orgId
-    const now = new Date()
-
     switch (reportType) {
-      case 'productivity':
-        return await getProductivityReport(userId, now, userRole, userOrgId)
-      case 'customers':
-        return await getCustomerAnalysis(userId, now, userRole, userOrgId)
-      case 'kpi':
-        return await getKPIData(userId, now, userRole, userOrgId)
+      case "productivity":
+        return await getProductivityReport(scope, now)
+      case "customers":
+        return await getCustomerAnalysis(scope, now)
+      case "kpi":
+        return await getKPIData(scope, now)
       default:
         return NextResponse.json({ error: "Tipo de relatório não especificado" }, { status: 400 })
     }
   } catch (error) {
-    console.error("Error generating report:", error)
+    console.error("Error generating report:", error instanceof Error ? error.message : error)
     return NextResponse.json({ error: "Erro interno do servidor" }, { status: 500 })
   }
 }
 
-async function getProductivityReport(userId: string, now: Date, userRole?: string, userOrgId?: string) {
-  // Definir filtro baseado no role
-  let baseWhereClause: any = {}
-  
-  if (userRole === "ADMIN" && userOrgId) {
-    baseWhereClause = { orgId: userOrgId }
-  } else if (userRole === "OWNER") {
-    baseWhereClause = {}
-  } else {
-    baseWhereClause = { userId }
-  }
-
+async function getProductivityReport(baseWhereClause: Scope, now: Date) {
   // Últimos 6 meses de dados
   const months = []
   for (let i = 5; i >= 0; i--) {
@@ -83,20 +68,20 @@ async function getProductivityReport(userId: string, now: Date, userRole?: strin
   // Dados da semana atual vs semana anterior
   const thisWeekStart = startOfWeek(now)
   const thisWeekEnd = endOfWeek(now)
-  const lastWeekStart = startOfWeek(subMonths(now, 0))
-  const lastWeekEnd = endOfWeek(subMonths(now, 0))
+  const lastWeekStart = startOfWeek(subWeeks(now, 1))
+  const lastWeekEnd = endOfWeek(subWeeks(now, 1))
 
   const thisWeekAttendances = await prisma.attendance.findMany({
     where: {
-      userId,
+      ...baseWhereClause,
       checkIn: { gte: thisWeekStart, lte: thisWeekEnd },
     },
   })
 
   const lastWeekAttendances = await prisma.attendance.findMany({
     where: {
-      userId,
-      checkIn: { gte: subMonths(thisWeekStart, 0), lte: subMonths(thisWeekEnd, 0) },
+      ...baseWhereClause,
+      checkIn: { gte: lastWeekStart, lte: lastWeekEnd },
     },
   })
 
@@ -119,13 +104,13 @@ async function getProductivityReport(userId: string, now: Date, userRole?: strin
   })
 }
 
-async function getCustomerAnalysis(userId: string, now: Date, userRole?: string, userOrgId?: string) {
+async function getCustomerAnalysis(scope: Scope, now: Date) {
   // Últimos 3 meses
   const threeMonthsAgo = subMonths(now, 3)
   
   const attendances = await prisma.attendance.findMany({
     where: {
-      userId,
+      ...scope,
       checkIn: { gte: threeMonthsAgo },
       customer: { isNot: null }
     },
@@ -219,7 +204,7 @@ async function getCustomerAnalysis(userId: string, now: Date, userRole?: string,
   })
 }
 
-async function getKPIData(userId: string, now: Date, userRole?: string, userOrgId?: string) {
+async function getKPIData(scope: Scope, now: Date) {
   const monthStart = startOfMonth(now)
   const monthEnd = endOfMonth(now)
   const lastMonthStart = startOfMonth(subMonths(now, 1))
@@ -228,7 +213,7 @@ async function getKPIData(userId: string, now: Date, userRole?: string, userOrgI
   // Dados do mês atual
   const currentMonthAttendances = await prisma.attendance.findMany({
     where: {
-      userId,
+      ...scope,
       checkIn: { gte: monthStart, lte: monthEnd },
     },
     include: { customer: true, supportType: true }
@@ -237,7 +222,7 @@ async function getKPIData(userId: string, now: Date, userRole?: string, userOrgI
   // Dados do mês passado
   const lastMonthAttendances = await prisma.attendance.findMany({
     where: {
-      userId,
+      ...scope,
       checkIn: { gte: lastMonthStart, lte: lastMonthEnd },
     },
   })

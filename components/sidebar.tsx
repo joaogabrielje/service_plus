@@ -5,7 +5,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import { Clock, BarChart3, Users, Settings, LogOut, Menu, X, Home, Shield, UserCog } from "lucide-react"
+import { Clock, BarChart3, Users, LogOut, Menu, X, Home, Shield, UserCog, ListOrdered } from "lucide-react"
 import { signOut } from "next-auth/react"
 import { usePermissions } from "@/lib/usePermissions"
 
@@ -13,16 +13,17 @@ const baseNavigation = [
   { name: "Dashboard", href: "/dashboard", icon: Home },
   { name: "Atendimentos", href: "/dashboard/attendances", icon: Clock },
   { name: "Clientes", href: "/dashboard/customers", icon: Users },
+  { name: "Fila", href: "/dashboard/queues", icon: ListOrdered },
   { name: "Relatórios", href: "/dashboard/reports", icon: BarChart3 },
 ]
 
 const adminNavigation = [
-  { name: "Gestão de Usuários", href: "/dashboard/users/manage", icon: UserCog, adminOnly: true },
+  { name: "Gestão de Usuários", href: "/dashboard/users/manage", icon: UserCog },
+  { name: "Permissões", href: "/dashboard/permissions", icon: Shield },
 ]
 
 const generalNavigation = [
   { name: "Usuários", href: "/dashboard/users", icon: Users },
-  { name: "Configurações", href: "/dashboard/settings", icon: Settings },
 ]
 
 export function Sidebar() {
@@ -39,8 +40,6 @@ export function Sidebar() {
 
   const handleSignOut = async () => {
     try {
-      console.log('Iniciando logout...')
-      
       // Primeiro, limpar sessões no servidor
       await fetch('/api/auth/logout', {
         method: 'POST',

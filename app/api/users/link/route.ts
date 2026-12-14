@@ -1,99 +1,80 @@
-import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { NextResponse } from "next/server"
+import bcrypt from "bcryptjs"
+import { prisma } from "@/lib/prisma"
+import { canAssignRole, canManageOrg, requireAuth } from "@/lib/authz"
+import { linkUserSchema, parseJson } from "@/lib/validation"
 
-export async function POST(req: Request) {
-  const session = await getServerSession(authOptions);
-  console.log("[API][users/link] session:", JSON.stringify(session));
-  if (!session) {
-    console.log("[API][users/link] Falha: sessão ausente");
-    return NextResponse.json({ error: "Acesso negado. Sem sessão." }, { status: 403 });
-  }
-  
-  const { email, password, userId, orgId, role } = await req.json();
-  console.log("[API][users/link] Dados recebidos:", { email, password, userId, orgId, role });
-  
-  // Se userId e orgId foram fornecidos, é uma vinculação direta (admin)
-  if (userId && orgId && role) {
-    try {
-      // Verificar se o usuário existe
-      const user = await prisma.user.findUnique({ where: { id: userId } });
-      if (!user) {
-        return NextResponse.json({ error: "Usuário não encontrado." }, { status: 404 });
-      }
+// Vincula um usuário existente a uma empresa.
+// - { userId, orgId, role }: ADMIN da empresa (ou OWNER) vincula diretamente.
+// - { email, password, role? }: o próprio usuário digita a senha na frente do administrador,
+//   o que confirma que ele concorda; só vale para quem ainda não tem empresa.
+export async function POST(request: Request) {
+  const auth = await requireAuth({ org: true, roles: ["ADMIN", "OWNER"] })
+  if (!auth.ok) return auth.response
+  const { ctx } = auth
 
-      // Verificar se já existe membership
-      const existingMembership = await prisma.membership.findFirst({
-        where: {
-          userId,
-          orgId,
-          isDeleted: false
-        }
-      });
+  const parsed = await parseJson(request, linkUserSchema)
+  if (!parsed.ok) return parsed.response
+  const data = parsed.data
 
-      if (existingMembership) {
-        return NextResponse.json({ error: "Usuário já vinculado à organização." }, { status: 400 });
-      }
-
-      // Criar membership
-      const membership = await prisma.membership.create({
-        data: {
-          userId,
-          orgId,
-          role,
-          status: "ACTIVE"
-        },
-        include: {
-          user: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-              status: true
-            }
-          }
-        }
-      });
-
-      return NextResponse.json(membership, { status: 201 });
-    } catch (e) {
-      console.error("[API][users/link] Erro ao criar vínculo direto:", e);
-      return NextResponse.json({ error: "Erro ao criar vínculo." }, { status: 500 });
-    }
-  }
-  
-  // Fluxo original (com email e senha)
-  const userOrgId = (session.user as any)?.orgId;
-  if (!userOrgId) {
-    console.log("[API][users/link] Falha: orgId ausente na sessão", session.user);
-    return NextResponse.json({ error: "Acesso negado. Sem empresa vinculada." }, { status: 403 });
-  }
-  
-  if (!email || !password) {
-    console.log("[API][users/link] Falha: email ou senha ausentes");
-    return NextResponse.json({ error: "Email e senha obrigatórios." }, { status: 400 });
-  }
-  
-  const user = await prisma.user.findUnique({ where: { email } });
-  if (!user) {
-    console.log("[API][users/link] Falha: usuário não encontrado", email);
-    return NextResponse.json({ error: "Usuário não encontrado." }, { status: 404 });
-  }
-  
   try {
-    await prisma.membership.create({
-      data: {
-        userId: user.id,
-        orgId: userOrgId,
-        role: role || "EXTERNAL",
-        status: "ACTIVE"
+    if ("userId" in data) {
+      if (!canManageOrg(ctx, data.orgId)) {
+        return NextResponse.json({ error: "Sem permissão para esta empresa" }, { status: 403 })
       }
-    });
-    console.log("[API][users/link] Vínculo criado com sucesso", { userId: user.id, orgId: userOrgId });
-    return NextResponse.json({ success: true });
-  } catch (e) {
-    console.error("[API][users/link] Erro ao criar vínculo:", e);
-    return NextResponse.json({ error: "Erro ao criar vínculo." }, { status: 500 });
+      if (!canAssignRole(ctx, data.role)) return NextResponse.json({ error: "Função inválida" }, { status: 400 })
+
+      const user = await prisma.user.findUnique({ where: { id: data.userId }, select: { id: true } })
+      if (!user) return NextResponse.json({ error: "Usuário não encontrado." }, { status: 404 })
+
+      const existing = await prisma.membership.findUnique({
+        where: { userId_orgId: { userId: data.userId, orgId: data.orgId } },
+      })
+      if (existing && !existing.isDeleted && existing.status === "ACTIVE") {
+        return NextResponse.json({ error: "Usuário já vinculado à organização." }, { status: 400 })
+      }
+      const membership = existing
+        ? await prisma.membership.update({
+            where: { id: existing.id },
+            data: { role: data.role, status: "ACTIVE", isDeleted: false },
+            include: { user: { select: { id: true, name: true, email: true, status: true } } },
+          })
+        : await prisma.membership.create({
+            data: { userId: data.userId, orgId: data.orgId, role: data.role, status: "ACTIVE" },
+            include: { user: { select: { id: true, name: true, email: true, status: true } } },
+          })
+      return NextResponse.json(membership, { status: 201 })
+    }
+
+    const orgId = ctx.orgId
+    if (!orgId) return NextResponse.json({ error: "Sem empresa vinculada." }, { status: 403 })
+    const role = data.role ?? "EMPLOYEE"
+    if (!canAssignRole(ctx, role)) return NextResponse.json({ error: "Função inválida" }, { status: 400 })
+
+    const user = await prisma.user.findFirst({
+      where: { email: { equals: data.email, mode: "insensitive" } },
+    })
+    const valid = user?.password ? await bcrypt.compare(data.password, user.password) : false
+    if (!user || !valid) {
+      return NextResponse.json({ error: "E-mail ou senha do usuário inválidos." }, { status: 400 })
+    }
+
+    const hasMembership = await prisma.membership.findFirst({
+      where: { userId: user.id, isDeleted: false, status: "ACTIVE" },
+      select: { id: true },
+    })
+    if (hasMembership) {
+      return NextResponse.json({ error: "Usuário já está vinculado a uma empresa." }, { status: 409 })
+    }
+
+    await prisma.membership.upsert({
+      where: { userId_orgId: { userId: user.id, orgId } },
+      update: { role, status: "ACTIVE", isDeleted: false },
+      create: { userId: user.id, orgId, role, status: "ACTIVE" },
+    })
+    return NextResponse.json({ success: true })
+  } catch (error) {
+    console.error("[users/link] erro:", error instanceof Error ? error.message : error)
+    return NextResponse.json({ error: "Erro ao criar vínculo." }, { status: 500 })
   }
 }
