@@ -142,8 +142,10 @@ export const linkRequestDecisionSchema = z.object({
   role: assignableRoleSchema.optional(),
 })
 
+// A senha pode sair para um cliente cadastrado, para um nome digitado na hora ou sem nome.
 export const queueCreateSchema = z.object({
-  customerId: idSchema,
+  customerId: idSchema.optional().nullable(),
+  visitorName: optionalText(120),
   priority: z.coerce.number().int().min(0).max(10).optional().nullable(),
   scheduledAt: isoDate.optional().nullable(),
 })
@@ -151,6 +153,12 @@ export const queueUpdateSchema = z.object({
   id: idSchema,
   status: z.enum(["WAITING", "IN_PROGRESS", "DONE"]).optional(),
   attendantId: idSchema.optional().nullable(),
+  /** Chama de novo no painel a senha que já está em atendimento. */
+  recall: z.boolean().optional(),
+  counter: optionalText(30),
+})
+export const queueCallNextSchema = z.object({
+  counter: optionalText(30),
 })
 
 export const organizationFieldsSchema = z.object({

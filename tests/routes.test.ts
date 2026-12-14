@@ -24,6 +24,9 @@ import * as attendances from "@/app/api/attendances/route"
 import * as usersAll from "@/app/api/users/all/route"
 import * as organizations from "@/app/api/organizations/route"
 import * as queues from "@/app/api/queues/route"
+import * as callNext from "@/app/api/queues/call-next/route"
+import * as panel from "@/app/api/queues/panel/route"
+import { Prisma } from "@prisma/client"
 
 const ADMIN = { id: "admin-1", role: "ADMIN", orgId: "org-1" }
 const EMPLOYEE = { id: "emp-1", role: "EMPLOYEE", orgId: "org-1" }
@@ -156,5 +159,66 @@ describe("fila", () => {
     })
     const res = await queues.DELETE(jsonRequest("/api/queues?id=q1", "DELETE"))
     expect(res.status).toBe(200)
+  })
+})
+
+describe("senhas", () => {
+  it("primeira senha normal do dia é A001 e preferencial é P001", async () => {
+    setSession(EMPLOYEE)
+    const normal = await queues.POST(jsonRequest("/api/queues", "POST", { visitorName: "Maria" }))
+    expect(normal.status).toBe(201)
+    expect((await normal.json()).item.ticketCode).toBe("A001")
+
+    const pref = await queues.POST(jsonRequest("/api/queues", "POST", { priority: 5 }))
+    expect((await pref.json()).item.ticketCode).toBe("P001")
+  })
+
+  it("continua a numeração do dia", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.queue.findFirst.mockResolvedValue({ ticketNumber: 11 })
+    const res = await queues.POST(jsonRequest("/api/queues", "POST", {}))
+    const data = prismaMock.current.queue.create.mock.calls[0][0].data
+    expect(res.status).toBe(201)
+    expect(data.ticketCode).toBe("A012")
+    expect(data.orgId).toBe("org-1")
+  })
+
+  it("se duas senhas saem juntas, a segunda pega o número seguinte", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.queue.findFirst
+      .mockResolvedValueOnce({ ticketNumber: 3 })
+      .mockResolvedValueOnce({ ticketNumber: 4 })
+    prismaMock.current.queue.create.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError("duplicada", { code: "P2002", clientVersion: "5.22.0" }),
+    )
+    const res = await queues.POST(jsonRequest("/api/queues", "POST", {}))
+    expect(res.status).toBe(201)
+    expect((await res.json()).item.ticketCode).toBe("A005")
+  })
+
+  it("chamar próxima pega a mais antiga e passa para quem chamou", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.queue.findFirst.mockResolvedValue({ id: "q9" })
+    prismaMock.current.queue.findUnique.mockResolvedValue({ id: "q9", ticketCode: "A003" })
+    const res = await callNext.POST(jsonRequest("/api/queues/call-next", "POST", { counter: "Guichê 2" }))
+    expect(res.status).toBe(200)
+    const args = prismaMock.current.queue.updateMany.mock.calls[0][0]
+    expect(args.where).toMatchObject({ id: "q9", status: "WAITING" })
+    expect(args.data).toMatchObject({ status: "IN_PROGRESS", attendantId: "emp-1", counter: "Guichê 2" })
+    const order = prismaMock.current.queue.findFirst.mock.calls[0][0].orderBy
+    expect(order).toEqual([{ priority: "desc" }, { createdAt: "asc" }])
+  })
+
+  it("chamar próxima com fila vazia avisa", async () => {
+    setSession(EMPLOYEE)
+    const res = await callNext.POST(jsonRequest("/api/queues/call-next", "POST", {}))
+    expect(res.status).toBe(404)
+  })
+
+  it("o painel não expõe nomes", async () => {
+    setSession(EMPLOYEE)
+    await panel.GET(jsonRequest("/api/queues/panel", "GET"))
+    const select = prismaMock.current.queue.findMany.mock.calls[0][0].select
+    expect(Object.keys(select).sort()).toEqual(["calledAt", "counter", "id", "ticketCode"])
   })
 })
