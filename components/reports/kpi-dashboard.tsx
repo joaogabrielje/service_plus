@@ -4,14 +4,15 @@ import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { TrendingUp, TrendingDown, Activity, Users, Clock, Star } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
+import { formatHours } from "@/lib/format"
 
 interface KPIData {
   totalHours: number
-  hoursGrowth: number
+  hoursGrowth: number | null
   totalAttendances: number
-  attendancesGrowth: number
+  attendancesGrowth: number | null
   uniqueCustomers: number
-  customerGrowth: number
+  customerGrowth: number | null
   avgRating: number
   avgHoursPerAttendance: number
 }
@@ -62,7 +63,11 @@ export function KPIDashboard() {
     )
   }
 
-  const formatGrowth = (growth: number) => {
+  // Sem mês anterior para comparar, mostra "—" em vez de um "+0.0%" enganoso.
+  const formatGrowth = (growth: number | null) => {
+    if (growth === null) {
+      return { value: '—', icon: Activity, color: 'text-muted-foreground' }
+    }
     const isPositive = growth >= 0
     return {
       value: `${isPositive ? '+' : ''}${growth.toFixed(1)}%`,
@@ -86,7 +91,7 @@ export function KPIDashboard() {
             <Clock className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{data.totalHours}h</div>
+            <div className="text-2xl font-bold">{formatHours(data.totalHours)}</div>
             <div className="flex items-center text-xs">
               {(() => {
                 const growth = formatGrowth(data.hoursGrowth)
@@ -176,7 +181,7 @@ export function KPIDashboard() {
           <CardContent>
             <div className="flex items-center space-x-4">
               <div className="text-3xl font-bold text-primary">
-                {data.avgHoursPerAttendance}h
+                {formatHours(data.avgHoursPerAttendance)}
               </div>
               <div className="flex-1">
                 <p className="text-sm text-muted-foreground">
@@ -214,7 +219,7 @@ export function KPIDashboard() {
             <div className="space-y-2">
               <div className="flex justify-between">
                 <span className="text-sm text-muted-foreground">Total de horas trabalhadas:</span>
-                <span className="font-medium">{data.totalHours}h</span>
+                <span className="font-medium">{formatHours(data.totalHours)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-sm text-muted-foreground">Atendimentos realizados:</span>

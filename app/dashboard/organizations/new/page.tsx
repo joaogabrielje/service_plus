@@ -11,7 +11,7 @@ export default function NewOrganizationPage() {
   // Verificar se tem permissão para criar organizações
   if (!permissions.isOwner) {
     return (
-      <div className="p-8">
+      <div>
         <div className="mb-8">
           <h1 className="text-2xl font-bold mb-2">Nova Empresa</h1>
           <p className="text-muted-foreground">Cadastrar nova empresa no sistema.</p>
@@ -95,9 +95,9 @@ function NewOrganizationPageContent() {
   }, [estado]);
 
   return (
-    <div className="flex gap-8 p-8">
+    <div className="flex flex-col lg:flex-row gap-8">
       {/* Coluna esquerda: cadastro */}
-      <div className="w-1/2">
+      <div className="w-full min-w-0 lg:w-1/2">
         <h1 className="text-2xl font-bold mb-4">Cadastrar Nova Empresa</h1>
         <form className="space-y-4" onSubmit={handleSubmit} encType="multipart/form-data">
           {/* Nome */}
@@ -190,7 +190,7 @@ function NewOrganizationPageContent() {
         </form>
       </div>
       {/* Coluna direita: empresas cadastradas */}
-      <div className="w-1/2">
+      <div className="w-full min-w-0 lg:w-1/2">
         <h2 className="text-xl font-bold mb-4">Empresas Cadastradas</h2>
         <div className="space-y-4">
           {empresas.length === 0 ? (

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Clock, Users, BarChart3, TrendingUp, Loader2 } from "lucide-react"
+import { formatHours } from "@/lib/format"
 
 interface Stats {
   todayHours: number
@@ -13,7 +14,7 @@ interface Stats {
   totalDaysInMonth: number
 }
 
-export function StatsCards() {
+export function StatsCards({ refresh }: { refresh?: number }) {
   const [stats, setStats] = useState<Stats | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
@@ -26,15 +27,15 @@ export function StatsCards() {
         if (response.ok) {
           setStats(data.stats)
         }
-      } catch (error) {
-        console.error("Error fetching stats:", error)
+      } catch {
+        // Sem totais; a tela segue sem os cartões.
       } finally {
         setIsLoading(false)
       }
     }
 
     fetchStats()
-  }, [])
+  }, [refresh])
 
   if (isLoading) {
     return (
@@ -54,11 +55,6 @@ export function StatsCards() {
     return null
   }
 
-  const formatHours = (hours: number) => {
-    const h = Math.floor(hours)
-    const m = Math.round((hours - h) * 60)
-    return `${h}h ${m}m`
-  }
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -103,7 +99,7 @@ export function StatsCards() {
         <CardContent>
           <div className="text-2xl font-bold">{stats.attendanceRate}%</div>
           <p className="text-xs text-muted-foreground">
-            {stats.daysWithAttendance} de {stats.totalDaysInMonth} dias
+            {stats.daysWithAttendance} de {stats.totalDaysInMonth} dias do mês até hoje
           </p>
         </CardContent>
       </Card>

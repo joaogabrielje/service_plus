@@ -23,7 +23,13 @@ export async function PUT(request: Request, { params }: { params: { id: string }
     if (!existing) return NextResponse.json({ error: "Atendimento não encontrado" }, { status: 404 })
 
     const checkIn = parsed.data.checkIn ? new Date(parsed.data.checkIn) : existing.checkIn
-    const checkOut = parsed.data.checkOut ? new Date(parsed.data.checkOut) : null
+    // Só mexe na saída se ela veio no corpo (null limpa; ausente mantém a atual).
+    const checkOut =
+      parsed.data.checkOut === undefined
+        ? existing.checkOut
+        : parsed.data.checkOut
+          ? new Date(parsed.data.checkOut)
+          : null
     if (checkOut && checkOut <= checkIn) {
       return NextResponse.json(
         { error: "A data e hora de saída deve ser posterior à data e hora de entrada" },

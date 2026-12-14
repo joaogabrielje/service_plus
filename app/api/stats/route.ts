@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { attendanceScope, requireAuth } from "@/lib/authz"
-import { startOfDay, endOfDay, startOfWeek, endOfWeek, startOfMonth, endOfMonth } from "date-fns"
+import { durationHours } from "@/lib/format"
+import { dayKey, dayRange, monthRange, weekRange, zonedParts } from "@/lib/timezone"
+
+type Row = { checkIn: Date; checkOut: Date | null }
+
+const totalHours = (rows: Row[]) => rows.reduce((sum, a) => sum + durationHours(a.checkIn, a.checkOut), 0)
+const round2 = (n: number) => Math.round(n * 100) / 100
 
 export async function GET() {
   const auth = await requireAuth()
@@ -9,76 +15,34 @@ export async function GET() {
 
   try {
     const now = new Date()
-    const todayStart = startOfDay(now)
-    const todayEnd = endOfDay(now)
-    const weekStart = startOfWeek(now)
-    const weekEnd = endOfWeek(now)
-    const monthStart = startOfMonth(now)
-    const monthEnd = endOfMonth(now)
+    const today = dayRange(now)
+    const week = weekRange(now)
+    const month = monthRange(now)
 
     // OWNER: tudo; ADMIN: a empresa; demais: só os próprios registros.
-    const whereClause = { ...attendanceScope(auth.ctx), isDeleted: false }
-    // Get today's attendances
-    const todayAttendances = await prisma.attendance.findMany({
-      where: {
-        ...whereClause,
-        checkIn: {
-          gte: todayStart,
-          lte: todayEnd,
-        },
-      },
-    })
+    const where = { ...attendanceScope(auth.ctx), isDeleted: false }
+    const select = { checkIn: true, checkOut: true } as const
 
-    // Get this week's attendances
-    const weekAttendances = await prisma.attendance.findMany({
-      where: {
-        ...whereClause,
-        checkIn: {
-          gte: weekStart,
-          lte: weekEnd,
-        },
-      },
-    })
+    // O mês contém hoje; a semana pode começar no mês anterior.
+    const [monthRows, weekRows] = await Promise.all([
+      prisma.attendance.findMany({ where: { ...where, checkIn: { gte: month.start, lt: month.end } }, select }),
+      prisma.attendance.findMany({ where: { ...where, checkIn: { gte: week.start, lt: week.end } }, select }),
+    ])
+    const todayRows = monthRows.filter((a) => a.checkIn >= today.start && a.checkIn < today.end)
 
-    // Get this month's attendances
-    const monthAttendances = await prisma.attendance.findMany({
-      where: {
-        ...whereClause,
-        checkIn: {
-          gte: monthStart,
-          lte: monthEnd,
-        },
-      },
-    })
-
-    // Calculate hours
-    const calculateTotalHours = (attendances: any[]) => {
-      return attendances.reduce((total, attendance) => {
-        if (attendance.checkOut) {
-          const diff = new Date(attendance.checkOut).getTime() - new Date(attendance.checkIn).getTime()
-          return total + diff / (1000 * 60 * 60) // Convert to hours
-        }
-        return total
-      }, 0)
-    }
-
-    const todayHours = calculateTotalHours(todayAttendances)
-    const weekHours = calculateTotalHours(weekAttendances)
-    const monthHours = calculateTotalHours(monthAttendances)
-
-    // Calculate attendance rate (days with at least one check-in)
-    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
-    const daysWithAttendance = new Set(monthAttendances.map((a) => new Date(a.checkIn).toDateString())).size
-    const attendanceRate = Math.round((daysWithAttendance / daysInMonth) * 100)
+    // Presença: dias com atendimento até hoje, no fuso da empresa.
+    const daysElapsed = zonedParts(now).day
+    const daysWithAttendance = new Set(monthRows.map((a) => dayKey(a.checkIn))).size
+    const attendanceRate = Math.min(100, Math.round((daysWithAttendance / daysElapsed) * 100))
 
     return NextResponse.json({
       stats: {
-        todayHours: Math.round(todayHours * 100) / 100,
-        weekHours: Math.round(weekHours * 100) / 100,
-        monthHours: Math.round(monthHours * 100) / 100,
+        todayHours: round2(totalHours(todayRows)),
+        weekHours: round2(totalHours(weekRows)),
+        monthHours: round2(totalHours(monthRows)),
         attendanceRate,
         daysWithAttendance,
-        totalDaysInMonth: daysInMonth,
+        totalDaysInMonth: daysElapsed,
       },
     })
   } catch (error) {

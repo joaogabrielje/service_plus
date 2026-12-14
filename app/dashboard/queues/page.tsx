@@ -135,7 +135,7 @@ export default function QueuesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-foreground">Fila de atendimento</h1>
           <p className="text-muted-foreground">Quem está esperando, quem está sendo atendido e o que foi concluído hoje.</p>

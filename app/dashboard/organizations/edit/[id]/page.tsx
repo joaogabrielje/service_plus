@@ -13,7 +13,7 @@ export default function EditOrganizationPage() {
   // Verificar se tem permissão para editar organizações
   if (!permissions.isOwner) {
     return (
-      <div className="p-8">
+      <div>
         <div className="mb-8">
           <h1 className="text-2xl font-bold mb-2">Editar Empresa</h1>
           <p className="text-muted-foreground">Editar dados da empresa.</p>
@@ -167,13 +167,13 @@ function EditOrganizationPageContent() {
     }
   };
 
-  if (loading) return <div className="p-8">Carregando...</div>;
-  if (!org || org.error) return <div className="p-8">Empresa não encontrada.</div>;
+  if (loading) return <div>Carregando...</div>;
+  if (!org || org.error) return <div>Empresa não encontrada.</div>;
 
   return (
-    <div className="flex gap-8 p-8">
+    <div className="flex flex-col lg:flex-row gap-8">
       {/* Coluna da Esquerda - Edição da Empresa */}
-      <div className="w-1/2">
+      <div className="w-full min-w-0 lg:w-1/2">
         <h1 className="text-2xl font-bold mb-4">Editar Empresa</h1>
         <form className="space-y-4" onSubmit={handleSubmit} encType="multipart/form-data">
           {/* Nome */}
@@ -269,7 +269,7 @@ function EditOrganizationPageContent() {
       </div>
 
       {/* Coluna da Direita - Gerenciamento de Usuários */}
-      <div className="w-1/2">
+      <div className="w-full min-w-0 lg:w-1/2">
         <div className="flex justify-between items-center mb-4">
           <h2 className="text-2xl font-bold">Usuários da Empresa</h2>
           <button
