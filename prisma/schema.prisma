@@ -215,18 +215,27 @@ model Customer {
 model Queue {
   id          String   @id @default(dbgenerated("gen_random_uuid()"))
   orgId       String   @map("org_id")
-  customerId  String   @map("customer_id")
+  customerId  String?  @map("customer_id")
   attendantId String?  @map("attendant_id")
   status      String   @default("WAITING") // "WAITING", "IN_PROGRESS", "DONE"
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [orgId], references: [id])
-  customer     Customer     @relation(fields: [customerId], references: [id])
+  customer     Customer?    @relation(fields: [customerId], references: [id], onDelete: Restrict)
   attendant    User?        @relation("AttendantQueue", fields: [attendantId], references: [id])
-  priority    Int?
-  scheduledAt DateTime?
-  isDeleted   Boolean  @default(false)
+  priority     Int?
+  scheduledAt  DateTime?
+  isDeleted    Boolean      @default(false)
 
+  // Senha numerada (ex.: A012), reiniciada a cada dia no fuso da empresa.
+  visitorName  String?   @map("visitor_name") @db.VarChar(120)
+  ticketCode   String?   @map("ticket_code") @db.VarChar(10)
+  ticketNumber Int?      @map("ticket_number")
+  ticketDate   DateTime? @map("ticket_date") @db.Date
+  calledAt     DateTime? @map("called_at") @db.Timestamptz(6)
+  counter      String?   @db.VarChar(30)
+
+  @@unique([orgId, ticketDate, ticketCode])
   @@map("queue")
 }

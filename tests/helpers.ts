@@ -32,6 +32,7 @@ function model() {
     upsert: fn(async () => ({ id: "ups-id" })),
     delete: fn(async () => ({})),
     deleteMany: fn(async () => ({ count: 0 })),
+    updateMany: fn(async () => ({ count: 1 })),
     count: fn(async () => 0),
   }
 }
