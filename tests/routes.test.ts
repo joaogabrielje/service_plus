@@ -187,15 +187,20 @@ describe("senhas", () => {
 
   it("se duas senhas saem juntas, a segunda pega o número seguinte", async () => {
     setSession(EMPLOYEE)
-    prismaMock.current.queue.findFirst
-      .mockResolvedValueOnce({ ticketNumber: 3 })
-      .mockResolvedValueOnce({ ticketNumber: 4 })
+    prismaMock.current.queue.findFirst.mockResolvedValueOnce({ ticketNumber: 3 })
     prismaMock.current.queue.create.mockRejectedValueOnce(
       new Prisma.PrismaClientKnownRequestError("duplicada", { code: "P2002", clientVersion: "5.22.0" }),
     )
     const res = await queues.POST(jsonRequest("/api/queues", "POST", {}))
     expect(res.status).toBe(201)
     expect((await res.json()).item.ticketCode).toBe("A005")
+  })
+
+  it("conta também as senhas antigas sem sigla gravada", async () => {
+    setSession(EMPLOYEE)
+    await queues.POST(jsonRequest("/api/queues", "POST", {}))
+    const where = prismaMock.current.queue.findFirst.mock.calls[0][0].where
+    expect(where.OR).toEqual([{ ticketPrefix: "A" }, { ticketPrefix: null, ticketCode: { startsWith: "A" } }])
   })
 
   it("chamar próxima pega a mais antiga e passa para quem chamou", async () => {
@@ -252,7 +257,8 @@ describe("serviços e encaminhamento", () => {
     )
     expect(res.status).toBe(201)
     const numbering = prismaMock.current.queue.findFirst.mock.calls[0][0].where
-    expect(numbering).toMatchObject({ orgId: "org-1", ticketPrefix: "TR" })
+    expect(numbering).toMatchObject({ orgId: "org-1" })
+    expect(numbering.OR[0]).toEqual({ ticketPrefix: "TR" })
     const data = prismaMock.current.queue.create.mock.calls[0][0].data
     expect(data).toMatchObject({ ticketCode: "TR107", ticketPrefix: "TR", serviceId: "s-tr", priority: 7, priorityReason: "IDOSO_80" })
     expect(prismaMock.current.service.findFirst.mock.calls[0][0].where).toMatchObject({ orgId: "org-1", isActive: true })
