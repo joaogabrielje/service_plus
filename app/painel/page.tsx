@@ -93,7 +93,7 @@ export default function PainelPage() {
 
   useEffect(() => {
     load()
-    const timer = setInterval(load, 3000)
+    const timer = setInterval(load, 2000)
     return () => clearInterval(timer)
   }, [load])
 

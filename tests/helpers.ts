@@ -51,6 +51,7 @@ export function createPrismaMock() {
     queueStep: model(),
     service: model(),
     serviceAttendant: model(),
+    serviceDesk: model(),
     verificationToken: model(),
     session: model(),
     $transaction: vi.fn(async (arg: unknown) => {

@@ -28,6 +28,9 @@ import * as callNext from "@/app/api/queues/call-next/route"
 import * as panel from "@/app/api/queues/panel/route"
 import * as forward from "@/app/api/queues/forward/route"
 import * as services from "@/app/api/services/route"
+import * as desks from "@/app/api/desks/route"
+import * as deskOpen from "@/app/api/desks/open/route"
+import * as deskClose from "@/app/api/desks/close/route"
 import { Prisma } from "@prisma/client"
 
 const ADMIN = { id: "admin-1", role: "ADMIN", orgId: "org-1" }
@@ -402,5 +405,84 @@ describe("serviços e encaminhamento", () => {
     const args = prismaMock.current.queue.findMany.mock.calls[0][0]
     expect(args.where.service).toEqual({ prefix: { in: ["TR", "PS"] } })
     expect(Object.keys(args.select).sort()).toEqual(["calledAt", "counter", "id", "ticketCode"])
+  })
+})
+
+describe("locais de atendimento (guichês)", () => {
+  it("só o gestor cadastra locais", async () => {
+    setSession(EMPLOYEE)
+    const denied = await desks.POST(jsonRequest("/api/desks", "POST", { name: "Guichê 1" }))
+    expect(denied.status).toBe(403)
+    setSession(ADMIN)
+    const res = await desks.POST(jsonRequest("/api/desks", "POST", { name: "Guichê 1" }))
+    expect(res.status).toBe(201)
+    expect(prismaMock.current.serviceDesk.create.mock.calls[0][0].data).toEqual({ orgId: "org-1", name: "Guichê 1" })
+  })
+
+  it("não abre um local que outra pessoa já abriu hoje", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.serviceDesk.findUnique.mockResolvedValue({
+      id: "d1", orgId: "org-1", name: "Guichê 2", isActive: true, openedById: "outra", openedAt: new Date(), openedBy: { name: "Maria" },
+    })
+    const res = await deskOpen.POST(jsonRequest("/api/desks/open", "POST", { deskId: "d1" }))
+    expect(res.status).toBe(409)
+    expect((await res.json()).error).toContain("Guichê 2 já está aberto por Maria")
+    expect(prismaMock.current.serviceDesk.updateMany).not.toHaveBeenCalled()
+  })
+
+  it("local aberto ontem e esquecido fica livre hoje", async () => {
+    setSession(EMPLOYEE)
+    const ontem = new Date(Date.now() - 36 * 60 * 60 * 1000)
+    prismaMock.current.serviceDesk.findUnique.mockResolvedValue({
+      id: "d1", orgId: "org-1", name: "Guichê 2", isActive: true, openedById: "outra", openedAt: ontem, openedBy: { name: "Maria" },
+    })
+    const res = await deskOpen.POST(jsonRequest("/api/desks/open", "POST", { deskId: "d1" }))
+    expect(res.status).toBe(200)
+    const take = prismaMock.current.serviceDesk.updateMany.mock.calls[1][0]
+    expect(take.data.openedById).toBe(EMPLOYEE.id)
+  })
+
+  it("abrir um local fecha o que a pessoa tinha aberto antes", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.serviceDesk.findUnique.mockResolvedValue({
+      id: "d2", orgId: "org-1", name: "Sala 3", isActive: true, openedById: null, openedAt: null, openedBy: null,
+    })
+    prismaMock.current.serviceAttendant.findMany.mockResolvedValue([{ serviceId: "s-tr" }])
+    const res = await deskOpen.POST(jsonRequest("/api/desks/open", "POST", { deskId: "d2", serviceIds: ["s-tr"] }))
+    expect(res.status).toBe(200)
+    const [close, take] = prismaMock.current.serviceDesk.updateMany.mock.calls.map((c) => c[0])
+    expect(close.where).toEqual({ openedById: EMPLOYEE.id, id: { not: "d2" } })
+    expect(take.data).toMatchObject({ openedById: EMPLOYEE.id, serviceIds: ["s-tr"] })
+
+    const denied = await deskOpen.POST(jsonRequest("/api/desks/open", "POST", { deskId: "d2", serviceIds: ["s-outro"] }))
+    expect(denied.status).toBe(403)
+  })
+
+  it("só o gestor libera o local de outra pessoa", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.serviceDesk.findUnique.mockResolvedValue({ orgId: "org-1", openedById: "outra" })
+    const denied = await deskClose.POST(jsonRequest("/api/desks/close", "POST", { deskId: "d1" }))
+    expect(denied.status).toBe(403)
+    setSession(ADMIN)
+    const res = await deskClose.POST(jsonRequest("/api/desks/close", "POST", { deskId: "d1" }))
+    expect(res.status).toBe(200)
+    expect(prismaMock.current.serviceDesk.updateMany.mock.calls[0][0].data.openedById).toBeNull()
+  })
+
+  it("com locais cadastrados, só chama quem abriu um local, e a senha vai para ele", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.serviceDesk.count.mockResolvedValue(2)
+    const blocked = await callNext.POST(jsonRequest("/api/queues/call-next", "POST", { counter: "Guichê 9" }))
+    expect(blocked.status).toBe(409)
+    expect(prismaMock.current.queue.updateMany).not.toHaveBeenCalled()
+
+    prismaMock.current.serviceDesk.findFirst.mockResolvedValue({ id: "d1", name: "Guichê 2", serviceIds: ["s-tr"] })
+    prismaMock.current.serviceAttendant.findMany.mockResolvedValue([{ serviceId: "s-tr" }, { serviceId: "s-ps" }])
+    prismaMock.current.queue.findFirst.mockResolvedValue({ id: "q1", serviceId: "s-tr" })
+    const res = await callNext.POST(jsonRequest("/api/queues/call-next", "POST", { counter: "Guichê 9" }))
+    expect(res.status).toBe(200)
+    expect(prismaMock.current.queue.updateMany.mock.calls[0][0].data.counter).toBe("Guichê 2")
+    const where = prismaMock.current.queue.findFirst.mock.calls[0][0].where
+    expect(where.AND[1]).toEqual({ OR: [{ targetUserId: EMPLOYEE.id }, { serviceId: { in: ["s-tr"] }, targetUserId: null }] })
   })
 })

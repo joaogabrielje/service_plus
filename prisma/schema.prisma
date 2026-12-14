@@ -64,6 +64,7 @@ model User {
   forwardedQueues  Queue[]                   @relation("QueueTargetUser")
   serviceLinks     ServiceAttendant[]
   queueSteps       QueueStep[]               @relation("QueueStepActor")
+  openDesk         ServiceDesk?              @relation("DeskOpenedBy")
   queueStepTargets QueueStep[]               @relation("QueueStepTarget")
   linkRequests     OrganizationLinkRequest[]
   accounts         Account[]
@@ -111,6 +112,7 @@ model Organization {
   customers    Customer[]
   queues       Queue[]
   services     Service[]
+  desks        ServiceDesk[]
   supportTypes SupportType[]
   linkRequests OrganizationLinkRequest[]
 
@@ -315,4 +317,26 @@ model QueueStep {
 
   @@index([queueId, createdAt])
   @@map("queue_step")
+}
+
+/// Local de atendimento (guichê, sala, mesa, consultório) cadastrado pelo gestor.
+/// O atendente escolhe um da lista ao abrir o guichê; cada local fica com uma pessoa por vez.
+model ServiceDesk {
+  id         String    @id @default(dbgenerated("gen_random_uuid()"))
+  orgId      String    @map("org_id")
+  name       String    @db.VarChar(30)
+  isActive   Boolean   @default(true) @map("is_active")
+  // Quem está com o local aberto agora. Vale só no dia em que foi aberto.
+  openedById String?   @unique @map("opened_by_id")
+  openedAt   DateTime? @map("opened_at") @db.Timestamptz(6)
+  // Serviços que o atendente escolheu atender neste local ao abrir.
+  serviceIds String[]  @default([]) @map("service_ids")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id])
+  openedBy     User?        @relation("DeskOpenedBy", fields: [openedById], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, name])
+  @@map("service_desk")
 }

@@ -5,6 +5,7 @@ import { parseJson, queueCreateSchema, queueUpdateSchema } from "@/lib/validatio
 import { dayRange } from "@/lib/timezone"
 import { createWithTicket, queueInclude, recordStep, ticketPrefix } from "@/lib/tickets"
 import { QUEUE_ORDER, resolvePriority } from "@/lib/priority"
+import { currentDesk } from "@/lib/desks"
 import { canActOnItem, isQueueManager, myServiceIds, visibleWhere } from "@/lib/queue-scope"
 import { resolveDestination } from "@/lib/queue-destination"
 
@@ -150,7 +151,10 @@ export async function PATCH(request: Request) {
     if (((status === "CALLED" || status === "IN_PROGRESS") && fromWaiting) || parsed.data.recall) {
       calledAt = new Date()
       called = !parsed.data.recall
-      if (parsed.data.counter) counter = parsed.data.counter
+      // Com um local aberto, a senha vai para ele; sem local, vale o que a tela mandou.
+      const desk = await currentDesk(ctx.userId, item.orgId)
+      if (desk) counter = desk.name
+      else if (parsed.data.counter) counter = parsed.data.counter
     }
     if (status === "IN_PROGRESS" && item.status === "CALLED") started = true
     if (status === "WAITING") {
