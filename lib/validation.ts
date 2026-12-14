@@ -1,6 +1,8 @@
 import { z } from "zod"
 import { NextResponse } from "next/server"
 import { ASSIGNABLE_ROLES } from "@/lib/roles"
+import { isPriorityReason } from "@/lib/priority"
+import { normalizePrefix, SERVICE_PREFIX_PATTERN } from "@/lib/ticket-format"
 
 const trimmed = (max = 255) => z.string().trim().max(max)
 const optionalText = (max = 255) =>
@@ -143,10 +145,20 @@ export const linkRequestDecisionSchema = z.object({
 })
 
 // A senha pode sair para um cliente cadastrado, para um nome digitado na hora ou sem nome.
+const priorityReasonSchema = z
+  .string()
+  .refine(isPriorityReason, { message: "Motivo de prioridade inválido" })
+  .optional()
+  .nullable()
+
 export const queueCreateSchema = z.object({
   customerId: idSchema.optional().nullable(),
   visitorName: optionalText(120),
+  /** Número antigo (0 normal, 5 preferencial, 10 urgente). Prefira priorityReason. */
   priority: z.coerce.number().int().min(0).max(10).optional().nullable(),
+  priorityReason: priorityReasonSchema,
+  serviceId: idSchema.optional().nullable(),
+  targetUserId: idSchema.optional().nullable(),
   scheduledAt: isoDate.optional().nullable(),
 })
 export const queueUpdateSchema = z.object({
@@ -159,6 +171,36 @@ export const queueUpdateSchema = z.object({
 })
 export const queueCallNextSchema = z.object({
   counter: optionalText(30),
+  /** Chamar só deste serviço. Vazio = todos os serviços da pessoa. */
+  serviceId: idSchema.optional().nullable(),
+})
+export const queueForwardSchema = z.object({
+  id: idSchema,
+  /** Serviço de destino. Vazio = fila geral (ou só o profissional, se informado). */
+  serviceId: idSchema.optional().nullable(),
+  /** Profissional que vai receber a senha. */
+  targetUserId: idSchema.optional().nullable(),
+  position: z.enum(["start", "end"]).default("end"),
+  note: optionalText(200),
+})
+
+const serviceName = trimmed(60).min(2, "Nome do serviço é obrigatório")
+const servicePrefix = z
+  .string()
+  .transform(normalizePrefix)
+  .refine((v) => SERVICE_PREFIX_PATTERN.test(v), { message: "A sigla deve ter de 1 a 3 letras" })
+
+export const serviceCreateSchema = z.object({
+  name: serviceName,
+  prefix: servicePrefix,
+  attendantIds: z.array(idSchema).max(200).optional(),
+})
+export const serviceUpdateSchema = z.object({
+  id: idSchema,
+  name: serviceName.optional(),
+  prefix: servicePrefix.optional(),
+  isActive: z.boolean().optional(),
+  attendantIds: z.array(idSchema).max(200).optional(),
 })
 
 export const organizationFieldsSchema = z.object({

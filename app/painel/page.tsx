@@ -18,10 +18,11 @@ interface PanelData {
 }
 
 // "A012" falado como "A, zero, um, dois" soa estranho; "A 12" fica natural.
+// Siglas de serviço são soletradas: "TR107" vira "T R 107".
 function spokenTicket(code: string) {
   const prefix = code.replace(/\d+$/, "")
   const number = Number(code.slice(prefix.length))
-  return `${prefix} ${number}`
+  return `${prefix.split("").join(" ")} ${number}`
 }
 
 function beep(ctx: AudioContext) {
@@ -64,7 +65,10 @@ export default function PainelPage() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/queues/panel", { cache: "no-store" })
+      // /painel?servicos=TR,PS mostra só as senhas desses serviços (um painel por sala ou andar).
+      const servicos = new URLSearchParams(window.location.search).get("servicos")
+      const url = servicos ? `/api/queues/panel?servicos=${encodeURIComponent(servicos)}` : "/api/queues/panel"
+      const res = await fetch(url, { cache: "no-store" })
       const body = await res.json().catch(() => ({}))
       if (!res.ok) {
         setError(body.error || "Não foi possível carregar o painel")

@@ -1,52 +1,72 @@
-// Senhas da fila, no estilo de consultório: A001, A002... para atendimento normal
-// e P001, P002... para preferencial/urgente. A contagem reinicia todo dia (fuso da empresa).
+// Senhas da fila, no estilo de consultório. Cada serviço tem a sua sigla (TR001, PS001...);
+// sem serviço, vale a fila geral: A001 para atendimento normal e P001 para prioridade.
+// A contagem é por sigla e reinicia todo dia (fuso da empresa).
 
 import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { dayKey } from "@/lib/timezone"
+import { formatTicket } from "@/lib/ticket-format"
 
-export const PREFERENTIAL_PRIORITY = 5
+export { formatTicket, normalizePrefix, SERVICE_PREFIX_PATTERN, ticketPrefix } from "@/lib/ticket-format"
 
 /** O que a tela da fila recebe junto com cada item. */
 export const queueInclude = {
   customer: { select: { id: true, name: true, phone1: true, city: true } },
   attendant: { select: { id: true, name: true } },
+  service: { select: { id: true, name: true, prefix: true } },
+  targetUser: { select: { id: true, name: true } },
+  steps: {
+    orderBy: { createdAt: "asc" as const },
+    take: 12,
+    select: {
+      id: true,
+      action: true,
+      createdAt: true,
+      note: true,
+      service: { select: { prefix: true, name: true } },
+      targetUser: { select: { name: true } },
+      actor: { select: { name: true } },
+    },
+  },
 } as const
-
-
-export function ticketPrefix(priority?: number | null): "A" | "P" {
-  return (priority ?? 0) >= PREFERENTIAL_PRIORITY ? "P" : "A"
-}
-
-export function formatTicket(prefix: string, number: number): string {
-  return `${prefix}${String(number).padStart(3, "0")}`
-}
 
 /** Data (sem hora) do dia atual no fuso da empresa, como o Prisma grava em coluna DATE. */
 export function ticketDateFor(now = new Date()): Date {
   return new Date(`${dayKey(now)}T00:00:00.000Z`)
 }
 
-type QueueCreateData = Omit<Prisma.QueueUncheckedCreateInput, "ticketCode" | "ticketNumber" | "ticketDate">
+type QueueCreateData = Omit<
+  Prisma.QueueUncheckedCreateInput,
+  "ticketCode" | "ticketNumber" | "ticketDate" | "ticketPrefix"
+>
 
 /**
- * Cria o item da fila já com a próxima senha do dia. Se duas pessoas gerarem senha
+ * Cria o item da fila já com a próxima senha do dia para a sigla. Se duas pessoas gerarem senha
  * ao mesmo tempo, o índice único barra a repetição e tentamos de novo com o número seguinte.
  */
-export async function createWithTicket<T extends Prisma.QueueInclude>(data: QueueCreateData, include: T) {
-  const prefix = ticketPrefix(data.priority)
+export async function createWithTicket<T extends Prisma.QueueInclude>(
+  data: QueueCreateData,
+  prefix: string,
+  include: T,
+) {
   const ticketDate = ticketDateFor()
 
   for (let attempt = 0; attempt < 5; attempt++) {
     const last = await prisma.queue.findFirst({
-      where: { orgId: data.orgId, ticketDate, ticketCode: { startsWith: prefix } },
+      where: { orgId: data.orgId, ticketDate, ticketPrefix: prefix },
       orderBy: { ticketNumber: "desc" },
       select: { ticketNumber: true },
     })
     const ticketNumber = (last?.ticketNumber ?? 0) + 1
     try {
       return await prisma.queue.create({
-        data: { ...data, ticketDate, ticketNumber, ticketCode: formatTicket(prefix, ticketNumber) },
+        data: {
+          ...data,
+          ticketDate,
+          ticketNumber,
+          ticketPrefix: prefix,
+          ticketCode: formatTicket(prefix, ticketNumber),
+        },
         include,
       })
     } catch (error) {
@@ -55,4 +75,22 @@ export async function createWithTicket<T extends Prisma.QueueInclude>(data: Queu
     }
   }
   throw new Error("Não foi possível gerar a senha")
+}
+
+export type QueueStepAction = "CREATED" | "CALLED" | "FORWARDED" | "DONE"
+
+/** Registra uma etapa no histórico da senha. Uma falha aqui não desfaz a ação principal. */
+export async function recordStep(step: {
+  queueId: string
+  action: QueueStepAction
+  serviceId?: string | null
+  targetUserId?: string | null
+  actorId?: string | null
+  note?: string | null
+}) {
+  try {
+    await prisma.queueStep.create({ data: step })
+  } catch (error) {
+    console.error("Error recording queue step:", error instanceof Error ? error.message : error)
+  }
 }

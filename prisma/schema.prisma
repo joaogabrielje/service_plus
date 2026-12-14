@@ -1,18 +1,18 @@
 // NextAuth required models
 model Account {
-  id                 String  @id @default(dbgenerated("gen_random_uuid()"))
-  userId             String
-  type               String
-  provider           String
-  providerAccountId  String
-  refresh_token      String?  @db.Text
-  access_token       String?  @db.Text
-  expires_at         Int?
-  token_type         String?
-  scope              String?
-  id_token           String?  @db.Text
-  session_state      String?
-  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                String  @id @default(dbgenerated("gen_random_uuid()"))
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([provider, providerAccountId])
   @@map("accounts")
@@ -36,74 +36,81 @@ model VerificationToken {
   @@unique([identifier, token])
   @@map("verification_tokens")
 }
+
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider  = "postgresql"
-  url  	    = env("DATABASE_URL")
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 model User {
-  id        String    @id @default(dbgenerated("gen_random_uuid()"))
-  name      String
-  email     String    @unique
-  password  String?
-  status    String    @default("ACTIVE")
-  image     String?
+  id            String    @id @default(dbgenerated("gen_random_uuid()"))
+  name          String
+  email         String    @unique
+  password      String?
+  status        String    @default("ACTIVE")
+  image         String?
   emailVerified DateTime?
-  createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime? @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdAt     DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime? @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  memberships Membership[]
-  attendances Attendance[]
-  customers   Customer[]
-  queues      Queue[] @relation("AttendantQueue")
-  linkRequests OrganizationLinkRequest[]
-  accounts    Account[]
-  sessions    Session[]
+  memberships      Membership[]
+  attendances      Attendance[]
+  customers        Customer[]
+  queues           Queue[]                   @relation("AttendantQueue")
+  forwardedQueues  Queue[]                   @relation("QueueTargetUser")
+  serviceLinks     ServiceAttendant[]
+  queueSteps       QueueStep[]               @relation("QueueStepActor")
+  queueStepTargets QueueStep[]               @relation("QueueStepTarget")
+  linkRequests     OrganizationLinkRequest[]
+  accounts         Account[]
+  sessions         Session[]
 
   @@map("users")
 }
-  model OrganizationLinkRequest {
-    id        String   @id @default(dbgenerated("gen_random_uuid()"))
-    userId    String
-    orgId     String
-    status    String   @default("PENDING") // PENDING, APPROVED, REJECTED
-    createdAt DateTime? @default(now())
-    updatedAt DateTime? @updatedAt
 
-    user        User         @relation(fields: [userId], references: [id])
-    organization Organization @relation(fields: [orgId], references: [id])
-  }
+model OrganizationLinkRequest {
+  id        String    @id @default(dbgenerated("gen_random_uuid()"))
+  userId    String
+  orgId     String
+  status    String    @default("PENDING") // PENDING, APPROVED, REJECTED
+  createdAt DateTime? @default(now())
+  updatedAt DateTime? @updatedAt
+
+  user         User         @relation(fields: [userId], references: [id])
+  organization Organization @relation(fields: [orgId], references: [id])
+}
 
 model Organization {
-  id        String    @id @default(dbgenerated("gen_random_uuid()"))
-  name      String
-  cnpj      String    @unique
-  ie        String?
-  cep       String?
-  address   String
-  number    String?
-  state     String?
-  city      String?
-  email     String?
-  phone     String?
-  description String?
-  isDeleted   Boolean @default(false)
+  id             String    @id @default(dbgenerated("gen_random_uuid()"))
+  name           String
+  cnpj           String    @unique
+  ie             String?
+  cep            String?
+  address        String
+  number         String?
+  state          String?
+  city           String?
+  email          String?
+  phone          String?
+  description    String?
+  isDeleted      Boolean   @default(false)
   primaryColor   String?
   secondaryColor String?
   logoUrl        String?
-  slug      String    @unique
-  status    String    @default("ACTIVE")
-  createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime? @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  slug           String    @unique
+  status         String    @default("ACTIVE")
+  createdAt      DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime? @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  memberships Membership[]
-  attendances Attendance[]
-  customers   Customer[]
-  queues      Queue[]
+  memberships  Membership[]
+  attendances  Attendance[]
+  customers    Customer[]
+  queues       Queue[]
+  services     Service[]
   supportTypes SupportType[]
   linkRequests OrganizationLinkRequest[]
 
@@ -120,17 +127,17 @@ enum MembershipRole {
 }
 
 model Membership {
-  id        String    @id @default(dbgenerated("gen_random_uuid()"))
-  userId    String    @map("user_id")
-  orgId     String    @map("org_id")
-  role      MembershipRole @default(EMPLOYEE)
+  id          String         @id @default(dbgenerated("gen_random_uuid()"))
+  userId      String         @map("user_id")
+  orgId       String         @map("org_id")
+  role        MembershipRole @default(EMPLOYEE)
   permissions Json?
-  isDeleted   Boolean @default(false)
-  status    String    @default("ACTIVE")
-  createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime? @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  isDeleted   Boolean        @default(false)
+  status      String         @default("ACTIVE")
+  createdAt   DateTime?      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime?      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  user        User         @relation(fields: [userId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
   organization Organization @relation(fields: [orgId], references: [id])
 
   @@unique([userId, orgId])
@@ -138,71 +145,71 @@ model Membership {
 }
 
 model SupportType {
-  id        String   @id @default(dbgenerated("gen_random_uuid()"))
+  id        String    @id @default(dbgenerated("gen_random_uuid()"))
   name      String
-  orgId     String   @map("org_id")
-  status    String   @default("ACTIVE")
-  isDeleted Boolean  @default(false)
+  orgId     String    @map("org_id")
+  status    String    @default("ACTIVE")
+  isDeleted Boolean   @default(false)
   createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime? @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [orgId], references: [id])
-  attendances Attendance[]
+  attendances  Attendance[]
 
   @@unique([name, orgId])
   @@map("support_type")
 }
 
 model Attendance {
-  id        String    @id @default(dbgenerated("gen_random_uuid()"))
-  userId    String    @map("user_id")
-  orgId     String    @map("org_id")
-  customerId String?  @map("customer_id")
-  supportTypeId String? @map("support_type_id")
-  checkIn   DateTime  @map("check_in") @db.Timestamptz(6)
-  checkOut  DateTime? @map("check_out") @db.Timestamptz(6)
-  supportMode String? @map("support_mode") // "remoto" ou "presencial"
-  rating      Int?
-  feedback    String?
-  isDeleted   Boolean @default(false)
-  notes      String?  @map("notes")
-  status    String    @default("ACTIVE")
-  createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime? @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id            String    @id @default(dbgenerated("gen_random_uuid()"))
+  userId        String    @map("user_id")
+  orgId         String    @map("org_id")
+  customerId    String?   @map("customer_id")
+  supportTypeId String?   @map("support_type_id")
+  checkIn       DateTime  @map("check_in") @db.Timestamptz(6)
+  checkOut      DateTime? @map("check_out") @db.Timestamptz(6)
+  supportMode   String?   @map("support_mode") // "remoto" ou "presencial"
+  rating        Int?
+  feedback      String?
+  isDeleted     Boolean   @default(false)
+  notes         String?   @map("notes")
+  status        String    @default("ACTIVE")
+  createdAt     DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime? @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  user        User         @relation(fields: [userId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
   organization Organization @relation(fields: [orgId], references: [id])
-  customer    Customer?    @relation(fields: [customerId], references: [id])
-  supportType SupportType? @relation(fields: [supportTypeId], references: [id])
+  customer     Customer?    @relation(fields: [customerId], references: [id])
+  supportType  SupportType? @relation(fields: [supportTypeId], references: [id])
 
   @@map("attendance")
 }
 
 model Customer {
-  id           String    @id @default(dbgenerated("gen_random_uuid()"))
-  userId       String    @map("user_id")
-  orgId        String    @map("org_id")
-  name         String
-  email        String?
-  cpfCnpj      String?
-  phone1       String?
-  phone2       String?
-  address      String?
-  number       String?
-  neighborhood String?
-  city         String?
-  state        String?
-  cep          String?
-  tipoPessoa   String?   // "FISICA" ou "JURIDICA"
-  obs          String?
-  tags         String[]  // segmentação
+  id               String    @id @default(dbgenerated("gen_random_uuid()"))
+  userId           String    @map("user_id")
+  orgId            String    @map("org_id")
+  name             String
+  email            String?
+  cpfCnpj          String?
+  phone1           String?
+  phone2           String?
+  address          String?
+  number           String?
+  neighborhood     String?
+  city             String?
+  state            String?
+  cep              String?
+  tipoPessoa       String? // "FISICA" ou "JURIDICA"
+  obs              String?
+  tags             String[] // segmentação
   preferredContact String? // whatsapp, telefone, email
-  lastContactedAt DateTime?
-  customFields  Json?
-  isDeleted     Boolean   @default(false)
-  status        String    @default("ACTIVE")
-  createdAt     DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime? @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  lastContactedAt  DateTime?
+  customFields     Json?
+  isDeleted        Boolean   @default(false)
+  status           String    @default("ACTIVE")
+  createdAt        DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime? @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [orgId], references: [id])
   user         User         @relation(fields: [userId], references: [id])
@@ -235,7 +242,77 @@ model Queue {
   ticketDate   DateTime? @map("ticket_date") @db.Date
   calledAt     DateTime? @map("called_at") @db.Timestamptz(6)
   counter      String?   @db.VarChar(30)
+  // Sigla da senha (A, P, TR...). A numeração do dia é contada por sigla.
+  ticketPrefix String?   @map("ticket_prefix") @db.VarChar(4)
+
+  // Serviço (setor) em que a senha está agora. Sem serviço = fila geral (senhas A/P).
+  serviceId      String?  @map("service_id")
+  // Encaminhada direto a um profissional: só ele (e os gestores) vê e chama.
+  targetUserId   String?  @map("target_user_id")
+  // Motivo da prioridade (lib/priority.ts). Sem motivo = normal, ou preferencial antiga.
+  priorityReason String?  @map("priority_reason") @db.VarChar(30)
+  // Posição na fila da etapa atual. Encaminhar "no início" usa um horário anterior ao primeiro da fila.
+  queuedAt       DateTime @default(now()) @map("queued_at") @db.Timestamptz(6)
+
+  service    Service?    @relation(fields: [serviceId], references: [id])
+  targetUser User?       @relation("QueueTargetUser", fields: [targetUserId], references: [id])
+  steps      QueueStep[]
 
   @@unique([orgId, ticketDate, ticketCode])
+  @@index([orgId, status, serviceId])
   @@map("queue")
+}
+
+/// Serviço ou setor que atende senhas (ex.: Triagem "TR", Psicologia "PS").
+/// Configurado pelo administrador da empresa.
+model Service {
+  id        String   @id @default(dbgenerated("gen_random_uuid()"))
+  orgId     String   @map("org_id")
+  name      String   @db.VarChar(60)
+  prefix    String   @db.VarChar(4)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization       @relation(fields: [orgId], references: [id])
+  attendants   ServiceAttendant[]
+  queues       Queue[]
+  steps        QueueStep[]
+
+  @@unique([orgId, prefix])
+  @@map("service")
+}
+
+/// Quem atende cada serviço. O funcionário só vê e chama as senhas dos serviços dele.
+model ServiceAttendant {
+  serviceId String   @map("service_id")
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@id([serviceId, userId])
+  @@index([userId])
+  @@map("service_attendant")
+}
+
+/// Histórico das etapas de uma senha: gerada, chamada, encaminhada, concluída.
+model QueueStep {
+  id           String   @id @default(dbgenerated("gen_random_uuid()"))
+  queueId      String   @map("queue_id")
+  action       String   @db.VarChar(20) // CREATED, CALLED, FORWARDED, DONE
+  serviceId    String?  @map("service_id")
+  targetUserId String?  @map("target_user_id")
+  actorId      String?  @map("actor_id")
+  note         String?  @db.VarChar(200)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  queue      Queue    @relation(fields: [queueId], references: [id], onDelete: Cascade)
+  service    Service? @relation(fields: [serviceId], references: [id])
+  targetUser User?    @relation("QueueStepTarget", fields: [targetUserId], references: [id])
+  actor      User?    @relation("QueueStepActor", fields: [actorId], references: [id])
+
+  @@index([queueId, createdAt])
+  @@map("queue_step")
 }

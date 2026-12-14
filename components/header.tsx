@@ -15,6 +15,7 @@ const PAGE_TITLES: Array<[string, string]> = [
   ["/dashboard/users/manage", "Gestão de Usuários"],
   ["/dashboard/users", "Usuários"],
   ["/dashboard/permissions", "Permissões"],
+  ["/dashboard/services", "Serviços da fila"],
   ["/dashboard/organizations", "Empresas"],
   ["/dashboard", "Dashboard"],
 ]

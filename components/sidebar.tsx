@@ -5,7 +5,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import { Clock, BarChart3, Users, LogOut, Menu, X, Home, Shield, UserCog, ListOrdered } from "lucide-react"
+import { Clock, BarChart3, Users, LogOut, Menu, X, Home, Shield, UserCog, ListOrdered, Layers } from "lucide-react"
 import { signOut } from "next-auth/react"
 import { usePermissions } from "@/lib/usePermissions"
 
@@ -20,6 +20,7 @@ const baseNavigation = [
 const adminNavigation = [
   { name: "Gestão de Usuários", href: "/dashboard/users/manage", icon: UserCog },
   { name: "Permissões", href: "/dashboard/permissions", icon: Shield },
+  { name: "Serviços da fila", href: "/dashboard/services", icon: Layers },
 ]
 
 const generalNavigation = [
