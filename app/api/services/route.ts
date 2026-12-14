@@ -67,7 +67,7 @@ export async function GET(request: Request) {
 
   try {
     const manager = isQueueManager(ctx)
-    const [services, people, mine] = await Promise.all([
+    const [services, people, mine, waiting] = await Promise.all([
       prisma.service.findMany({
         where: { orgId, ...(manager ? {} : { isActive: true }) },
         select: serviceSelect,
@@ -75,8 +75,16 @@ export async function GET(request: Request) {
       }),
       professionals(orgId),
       ctx.orgId === orgId ? myServiceIds(ctx.userId, orgId) : Promise.resolve([]),
+      // Quantas senhas esperam em cada serviço (só números, para a recepção e o atendente).
+      prisma.queue.groupBy({
+        by: ["serviceId"],
+        where: { orgId, isDeleted: false, status: "WAITING" },
+        _count: { _all: true },
+      }),
     ])
-    return NextResponse.json({ services: services.map(present), professionals: people, myServiceIds: mine })
+    const waitingByService: Record<string, number> = {}
+    for (const row of waiting) waitingByService[row.serviceId ?? "geral"] = row._count._all
+    return NextResponse.json({ services: services.map(present), professionals: people, myServiceIds: mine, waitingByService })
   } catch (error) {
     console.error("Error fetching services:", error instanceof Error ? error.message : error)
     return NextResponse.json({ error: "Erro ao buscar serviços" }, { status: 500 })

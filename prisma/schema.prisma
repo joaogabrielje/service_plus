@@ -224,7 +224,7 @@ model Queue {
   orgId       String   @map("org_id")
   customerId  String?  @map("customer_id")
   attendantId String?  @map("attendant_id")
-  status      String   @default("WAITING") // "WAITING", "IN_PROGRESS", "DONE"
+  status      String   @default("WAITING") // "WAITING", "IN_PROGRESS", "DONE", "NO_SHOW"
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -301,7 +301,7 @@ model ServiceAttendant {
 model QueueStep {
   id           String   @id @default(dbgenerated("gen_random_uuid()"))
   queueId      String   @map("queue_id")
-  action       String   @db.VarChar(20) // CREATED, CALLED, FORWARDED, DONE
+  action       String   @db.VarChar(20) // CREATED, CALLED, FORWARDED, DONE, NO_SHOW
   serviceId    String?  @map("service_id")
   targetUserId String?  @map("target_user_id")
   actorId      String?  @map("actor_id")

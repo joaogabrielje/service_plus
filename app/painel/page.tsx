@@ -10,10 +10,15 @@ interface CalledTicket {
   calledAt: string | null
 }
 
+interface WaitingTicket {
+  id: string
+  ticketCode: string | null
+}
+
 interface PanelData {
-  organization: string | null
   current: CalledTicket | null
   recent: CalledTicket[]
+  next: WaitingTicket[]
   waiting: number
 }
 
@@ -118,22 +123,25 @@ export default function PainelPage() {
   }
 
   const current = data?.current
+  const next = data?.next ?? []
 
+  // Tela clara nas cores do sistema e sem nome de ninguém: no meio a senha chamada agora,
+  // de um lado as últimas chamadas e do outro as 3 que esperam há mais tempo.
   return (
-    <div className="flex min-h-screen flex-col p-6 lg:p-10">
-      <div className="flex items-center justify-between gap-4">
+    <div className="flex min-h-screen flex-col">
+      <header className="flex items-center justify-between gap-4 bg-primary px-6 py-4 text-primary-foreground lg:px-10">
         <div className="min-w-0">
-          <p className="truncate text-xl font-semibold text-slate-300">{data?.organization || "Painel de senhas"}</p>
-          <p className="text-sm text-slate-400">
+          <p className="text-2xl font-bold">Painel de senhas</p>
+          <p className="text-sm opacity-90">
             {data ? `${data.waiting} ${data.waiting === 1 ? "pessoa aguardando" : "pessoas aguardando"}` : "Carregando..."}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-3">
-          <span className="text-3xl font-bold tabular-nums">{clock}</span>
+          <span className="text-4xl font-bold tabular-nums">{clock}</span>
           <button
             type="button"
             onClick={toggleSound}
-            className="inline-flex items-center gap-2 rounded-md border border-slate-600 px-3 py-2 text-sm hover:bg-slate-800"
+            className="inline-flex items-center gap-2 rounded-md border border-white/60 px-3 py-2 text-sm hover:bg-white/15"
           >
             {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
             {soundOn ? "Som ligado" : "Ativar som"}
@@ -142,44 +150,61 @@ export default function PainelPage() {
             type="button"
             onClick={fullscreen}
             aria-label="Tela cheia"
-            className="rounded-md border border-slate-600 p-2 hover:bg-slate-800"
+            className="rounded-md border border-white/60 p-2 hover:bg-white/15"
           >
             <Maximize className="h-4 w-4" />
           </button>
         </div>
-      </div>
+      </header>
 
-      {error && <p className="mt-4 rounded-md bg-red-900/60 px-4 py-2 text-sm">{error}</p>}
+      {error && <p className="mx-6 mt-4 rounded-md bg-red-100 px-4 py-2 text-sm text-red-800 lg:mx-10">{error}</p>}
 
-      <div className="mt-6 grid flex-1 grid-cols-1 gap-6 lg:grid-cols-3">
-        <div
-          className={`flex flex-col items-center justify-center rounded-2xl border-4 p-8 text-center transition-colors lg:col-span-2 ${
-            flash ? "border-amber-400 bg-amber-500/20" : "border-slate-700 bg-slate-900"
-          }`}
-        >
-          <p className="text-2xl uppercase tracking-widest text-slate-300 lg:text-3xl">Senha</p>
-          <p className="my-4 text-[22vw] font-black leading-none tabular-nums lg:text-[14vw]">
-            {current?.ticketCode ?? "---"}
-          </p>
-          <p className="text-3xl font-semibold text-slate-200 lg:text-5xl">{current?.counter || (current ? "Dirija-se ao atendimento" : "Aguarde ser chamado")}</p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-700 bg-slate-900 p-6">
-          <p className="mb-4 text-xl font-semibold text-slate-300">Últimas chamadas</p>
+      <main className="grid flex-1 grid-cols-1 gap-6 p-6 lg:grid-cols-4 lg:p-10">
+        <section className="order-2 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:order-1">
+          <p className="mb-4 text-xl font-semibold uppercase tracking-wide text-slate-500">Últimas chamadas</p>
           {data && data.recent.length === 0 ? (
             <p className="text-slate-400">Nenhuma ainda hoje.</p>
           ) : (
             <ul className="space-y-3">
               {data?.recent.map((t) => (
-                <li key={t.id} className="flex items-center justify-between gap-4 rounded-lg bg-slate-800 px-4 py-3">
-                  <span className="text-4xl font-bold tabular-nums">{t.ticketCode}</span>
-                  <span className="truncate text-lg text-slate-300">{t.counter || ""}</span>
+                <li key={t.id} className="flex items-center justify-between gap-4 rounded-lg bg-slate-100 px-4 py-3">
+                  <span className="text-4xl font-bold tabular-nums text-slate-800">{t.ticketCode}</span>
+                  <span className="truncate text-lg text-slate-500">{t.counter || ""}</span>
                 </li>
               ))}
             </ul>
           )}
-        </div>
-      </div>
+        </section>
+
+        <section
+          className={`order-1 flex flex-col items-center justify-center rounded-2xl p-8 text-center shadow-lg transition-colors lg:order-2 lg:col-span-2 ${
+            flash ? "bg-secondary text-secondary-foreground" : current ? "bg-primary text-primary-foreground" : "bg-white text-slate-400 border border-slate-200"
+          }`}
+        >
+          <p className="text-2xl font-semibold uppercase tracking-widest opacity-90 lg:text-3xl">{current ? "Senha chamada" : "Aguarde"}</p>
+          <p className="my-4 text-[22vw] font-black leading-none tabular-nums lg:text-[11vw]">{current?.ticketCode ?? "---"}</p>
+          <p className="text-3xl font-semibold lg:text-5xl">
+            {current ? current.counter || "Dirija-se ao atendimento" : "Você será chamado por aqui"}
+          </p>
+        </section>
+
+        <section className="order-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <p className="text-xl font-semibold uppercase tracking-wide text-slate-500">Próximas</p>
+          <p className="mb-4 text-sm text-slate-400">Esperando há mais tempo</p>
+          {next.length === 0 ? (
+            <p className="text-slate-400">Ninguém aguardando.</p>
+          ) : (
+            <ul className="space-y-3">
+              {next.map((t) => (
+                <li key={t.id} className="rounded-lg border-2 border-cyan-200 bg-cyan-50 px-4 py-3 text-center">
+                  <span className="text-4xl font-bold tabular-nums text-primary">{t.ticketCode}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-4 text-xs text-slate-400">Pessoas com prioridade pela lei podem ser chamadas antes.</p>
+        </section>
+      </main>
     </div>
   )
 }

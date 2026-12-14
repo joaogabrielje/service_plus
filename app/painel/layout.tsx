@@ -9,5 +9,5 @@ export const metadata = { title: "Painel de senhas" }
 export default async function PainelLayout({ children }: { children: React.ReactNode }) {
   const session = await getServerSession(authOptions)
   if (!session?.user?.id) redirect("/auth/login?callbackUrl=/painel")
-  return <div className="min-h-screen bg-slate-950 text-white">{children}</div>
+  return <div className="min-h-screen bg-slate-50 text-slate-800">{children}</div>
 }

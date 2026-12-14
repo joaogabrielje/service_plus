@@ -222,6 +222,23 @@ describe("senhas", () => {
     await panel.GET(jsonRequest("/api/queues/panel", "GET"))
     const select = prismaMock.current.queue.findMany.mock.calls[0][0].select
     expect(Object.keys(select).sort()).toEqual(["calledAt", "counter", "id", "ticketCode"])
+    // As próximas 3 são as que esperam há mais tempo, também sem nome.
+    const next = prismaMock.current.queue.findMany.mock.calls[1][0]
+    expect(Object.keys(next.select).sort()).toEqual(["id", "ticketCode"])
+    expect(next.orderBy).toEqual({ queuedAt: "asc" })
+    expect(next.take).toBe(3)
+    expect(prismaMock.current.organization.findUnique).not.toHaveBeenCalled()
+  })
+
+  it("atendente marca que a pessoa não compareceu", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.queue.findUnique.mockResolvedValue({
+      id: "q1", orgId: "org-1", status: "IN_PROGRESS", isDeleted: false, attendantId: EMPLOYEE.id, serviceId: null, targetUserId: null,
+    })
+    const res = await queues.PATCH(jsonRequest("/api/queues", "PATCH", { id: "q1", status: "NO_SHOW" }))
+    expect(res.status).toBe(200)
+    expect(prismaMock.current.queue.update.mock.calls[0][0].data.status).toBe("NO_SHOW")
+    expect(prismaMock.current.queueStep.create.mock.calls[0][0].data.action).toBe("NO_SHOW")
   })
 })
 

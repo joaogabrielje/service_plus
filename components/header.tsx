@@ -10,6 +10,9 @@ import { Button } from "@/components/ui/button"
 const PAGE_TITLES: Array<[string, string]> = [
   ["/dashboard/attendances", "Atendimentos"],
   ["/dashboard/customers", "Clientes"],
+  ["/dashboard/queues/recepcao", "Fila · Recepção"],
+  ["/dashboard/queues/atendimento", "Fila · Atendimento"],
+  ["/dashboard/queues/gestor", "Fila · Gestor"],
   ["/dashboard/queues", "Fila"],
   ["/dashboard/reports", "Relatórios"],
   ["/dashboard/users/manage", "Gestão de Usuários"],

@@ -29,7 +29,7 @@ export async function GET(request: Request) {
           {
             OR: [
               { status: { in: ["WAITING", "IN_PROGRESS"] } },
-              { status: "DONE", updatedAt: { gte: startOfToday } },
+              { status: { in: ["DONE", "NO_SHOW"] }, updatedAt: { gte: startOfToday } },
             ],
           },
           visibleWhere(ctx, serviceIds),
@@ -171,8 +171,8 @@ export async function PATCH(request: Request) {
     })
     if (called) {
       await recordStep({ queueId: id, action: "CALLED", serviceId: item.serviceId, actorId: ctx.userId })
-    } else if (status === "DONE" && item.status !== "DONE") {
-      await recordStep({ queueId: id, action: "DONE", serviceId: item.serviceId, actorId: ctx.userId })
+    } else if ((status === "DONE" || status === "NO_SHOW") && item.status !== status) {
+      await recordStep({ queueId: id, action: status, serviceId: item.serviceId, actorId: ctx.userId })
     }
     return NextResponse.json({ item: updated })
   } catch (error) {

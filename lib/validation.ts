@@ -163,7 +163,7 @@ export const queueCreateSchema = z.object({
 })
 export const queueUpdateSchema = z.object({
   id: idSchema,
-  status: z.enum(["WAITING", "IN_PROGRESS", "DONE"]).optional(),
+  status: z.enum(["WAITING", "IN_PROGRESS", "DONE", "NO_SHOW"]).optional(),
   attendantId: idSchema.optional().nullable(),
   /** Chama de novo no painel a senha que já está em atendimento. */
   recall: z.boolean().optional(),
