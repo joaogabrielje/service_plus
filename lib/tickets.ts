@@ -41,8 +41,7 @@ type QueueCreateData = Omit<
 >
 
 /**
- * Cria o item da fila já com a próxima senha do dia para a sigla. Se duas pessoas gerarem senha
- * ao mesmo tempo, o índice único barra a repetição e tentamos de novo com o número seguinte.
+ * Cria o item da fila já com a próxima senha do dia para a sigla.
  */
 export async function createWithTicket<T extends Prisma.QueueInclude>(
   data: QueueCreateData,
@@ -51,13 +50,22 @@ export async function createWithTicket<T extends Prisma.QueueInclude>(
 ) {
   const ticketDate = ticketDateFor()
 
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const last = await prisma.queue.findFirst({
-      where: { orgId: data.orgId, ticketDate, ticketPrefix: prefix },
-      orderBy: { ticketNumber: "desc" },
-      select: { ticketNumber: true },
-    })
-    const ticketNumber = (last?.ticketNumber ?? 0) + 1
+  // Conta pela sigla. Senhas antigas (criadas antes da coluna ticket_prefix existir) ficam com a
+  // sigla vazia, então também olhamos o começo do código, senão o número repetiria o delas.
+  const last = await prisma.queue.findFirst({
+    where: {
+      orgId: data.orgId,
+      ticketDate,
+      OR: [{ ticketPrefix: prefix }, { ticketPrefix: null, ticketCode: { startsWith: prefix } }],
+    },
+    orderBy: { ticketNumber: "desc" },
+    select: { ticketNumber: true },
+  })
+  let ticketNumber = (last?.ticketNumber ?? 0) + 1
+
+  // Se duas pessoas gerarem senha ao mesmo tempo, o índice único barra a repetição e a
+  // próxima tentativa usa o número seguinte.
+  for (let attempt = 0; attempt < 10; attempt++, ticketNumber++) {
     try {
       return await prisma.queue.create({
         data: {
