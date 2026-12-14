@@ -56,15 +56,19 @@ export default function QueuesPage() {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState("")
 
-  const loadQueue = useCallback(async () => {
-    setLoading(true)
+  const loadQueue = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const res = await fetch("/api/queues")
       const data = await res.json().catch(() => ({}))
-      if (res.ok) setQueue(data.queue || [])
-      else setError(data.error || "Não foi possível carregar a fila")
+      if (res.ok) {
+        setQueue(data.queue || [])
+        if (!silent) setError("")
+      } else if (!silent) setError(data.error || "Não foi possível carregar a fila")
+    } catch {
+      if (!silent) setError("Não foi possível carregar a fila")
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
 
@@ -73,6 +77,14 @@ export default function QueuesPage() {
     fetch("/api/customers")
       .then(res => (res.ok ? res.json() : { customers: [] }))
       .then(data => setCustomers(data.customers || []))
+  }, [loadQueue])
+
+  // Vários atendentes usam a mesma fila: atualiza sozinha a cada 15s enquanto a aba está aberta.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") loadQueue(true)
+    }, 15000)
+    return () => clearInterval(timer)
   }, [loadQueue])
 
   async function addToQueue(e: React.FormEvent) {
@@ -135,12 +147,12 @@ export default function QueuesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-foreground">Fila de atendimento</h1>
-          <p className="text-muted-foreground">Quem está esperando, quem está sendo atendido e o que foi concluído hoje.</p>
+          <p className="text-muted-foreground">Quem está esperando, quem está sendo atendido e o que foi concluído hoje. Atualiza sozinha a cada 15 segundos.</p>
         </div>
-        <Button variant="outline" onClick={loadQueue} disabled={loading}>
+        <Button variant="outline" onClick={() => loadQueue()} disabled={loading}>
           <RefreshCw className="mr-2 h-4 w-4" /> Atualizar
         </Button>
       </div>

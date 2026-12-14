@@ -42,9 +42,9 @@ export default function LinkUserToCompanyPage() {
   };
 
     return (
-      <div className="p-8 min-h-screen flex flex-col md:flex-row gap-8 items-stretch justify-center">
+      <div className="flex flex-col lg:flex-row gap-6 items-start">
         {/* Card de vinculação à esquerda */}
-        <div className="w-full md:w-1/2 h-full flex flex-col justify-center items-stretch">
+        <div className="w-full min-w-0 lg:w-1/2 flex flex-col justify-center items-stretch">
           <Card className="w-full h-full flex flex-col justify-center">
             <CardHeader>
               <div className="flex items-center gap-2">
@@ -74,7 +74,7 @@ export default function LinkUserToCompanyPage() {
           </Card>
         </div>
         {/* Card de instruções à direita */}
-        <div className="w-full md:w-1/2 h-full flex flex-col overflow-y-auto">
+        <div className="w-full min-w-0 lg:w-1/2 flex flex-col overflow-y-auto">
           <Card className="w-full h-full flex flex-col">
             <CardHeader>
               <CardTitle>Como funciona a vinculação?</CardTitle>

@@ -131,3 +131,30 @@ describe("cadastro público", () => {
     expect(prismaMock.current.membership.create).not.toHaveBeenCalled()
   })
 })
+
+describe("fila", () => {
+  it("funcionário não remove da fila o atendimento de outra pessoa", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.queue.findUnique.mockResolvedValue({
+      id: "q1",
+      orgId: "org-1",
+      isDeleted: false,
+      attendantId: "outra-pessoa",
+    })
+    const res = await queues.DELETE(jsonRequest("/api/queues?id=q1", "DELETE"))
+    expect(res.status).toBe(403)
+    expect(prismaMock.current.queue.update).not.toHaveBeenCalled()
+  })
+
+  it("gestor remove da fila mesmo com outro atendente", async () => {
+    setSession(ADMIN)
+    prismaMock.current.queue.findUnique.mockResolvedValue({
+      id: "q1",
+      orgId: "org-1",
+      isDeleted: false,
+      attendantId: "outra-pessoa",
+    })
+    const res = await queues.DELETE(jsonRequest("/api/queues?id=q1", "DELETE"))
+    expect(res.status).toBe(200)
+  })
+})

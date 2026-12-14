@@ -38,6 +38,13 @@ export function Sidebar() {
     ...generalNavigation,
   ]
 
+  // Marca o item cujo endereço é o prefixo mais longo da página atual,
+  // para que /dashboard/customers/new acenda "Clientes" e não "Dashboard".
+  const activeHref = navigation
+    .map((item) => item.href)
+    .filter((href) => pathname === href || pathname?.startsWith(`${href}/`))
+    .sort((a, b) => b.length - a.length)[0]
+
   const handleSignOut = async () => {
     try {
       // Primeiro, limpar sessões no servidor
@@ -66,7 +73,12 @@ export function Sidebar() {
     <>
       {/* Mobile menu button */}
       <div className="lg:hidden fixed top-4 left-4 z-50">
-        <Button variant="outline" size="icon" onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}>
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label={isMobileMenuOpen ? "Fechar menu" : "Abrir menu"}
+          onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+        >
           {isMobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
         </Button>
       </div>
@@ -86,9 +98,9 @@ export function Sidebar() {
           </div>
 
           {/* Navigation */}
-          <nav className="flex-1 px-4 py-6 space-y-2">
+          <nav className="flex-1 overflow-y-auto px-4 py-6 space-y-2">
             {navigation.map((item) => {
-              const isActive = pathname === item.href
+              const isActive = item.href === activeHref
               return (
                 <Link
                   key={item.name}

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireAuth, resolveOrgId } from "@/lib/authz"
 import { parseJson, queueCreateSchema, queueUpdateSchema } from "@/lib/validation"
+import { dayRange } from "@/lib/timezone"
 
 const queueInclude = {
   customer: { select: { id: true, name: true, phone1: true, city: true } },
@@ -15,8 +16,8 @@ export async function GET(request: Request) {
   const orgId = resolveOrgId(auth.ctx, new URL(request.url).searchParams.get("orgId"))
   if (!orgId) return NextResponse.json({ queue: [] })
 
-  const startOfToday = new Date()
-  startOfToday.setHours(0, 0, 0, 0)
+  // "Hoje" no fuso da empresa; o servidor roda em UTC.
+  const startOfToday = dayRange(new Date()).start
 
   try {
     const queue = await prisma.queue.findMany({
@@ -136,6 +137,11 @@ export async function DELETE(request: Request) {
     const sameOrg = item && (ctx.role === "OWNER" || item.orgId === ctx.orgId)
     if (!item || item.isDeleted || !sameOrg) {
       return NextResponse.json({ error: "Item não encontrado" }, { status: 404 })
+    }
+    // Mesma regra do PATCH: o item de outro atendente só sai da fila pela mão dele ou de um gestor.
+    const isManager = ctx.role === "ADMIN" || ctx.role === "OWNER"
+    if (item.attendantId && item.attendantId !== ctx.userId && !isManager) {
+      return NextResponse.json({ error: "Este atendimento está com outra pessoa" }, { status: 403 })
     }
     await prisma.queue.update({ where: { id }, data: { isDeleted: true } })
     return NextResponse.json({ success: true })

@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Loader2, Clock } from "lucide-react"
 import { format } from "date-fns"
+import { LONG_ATTENDANCE_HOURS, durationHours, formatDateTimeLocal, formatHours } from "@/lib/format"
 import { useUserRoleAndOrg } from "@/lib/useUserRoleAndOrg"
 import { Modal } from "@/components/ui/modal"
 import { useRouter } from "next/navigation"
@@ -105,6 +106,13 @@ export function AttendanceForm({ onSuccess }: AttendanceFormProps) {
         setIsLoading(false)
         return
       }
+
+      // Saída em outro dia costuma ser erro de digitação (ex.: 02/10 14:14 até 04/10 14:14).
+      const hours = durationHours(entryDateTime, exitDateTime)
+      if (hours > LONG_ATTENDANCE_HOURS && !confirm(`Este atendimento ficaria com ${formatHours(hours)}. Está certo?`)) {
+        setIsLoading(false)
+        return
+      }
     }
 
     let finalCustomerId = customerId
@@ -121,10 +129,14 @@ export function AttendanceForm({ onSuccess }: AttendanceFormProps) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name: customerName.trim() })
         })
-        const data = await res.json()
+        const data = await res.json().catch(() => ({}))
         if (res.ok && data.customer?.id) {
           finalCustomerId = data.customer.id
           setCustomers([...customers, data.customer])
+        } else {
+          setError(data.error || "Não foi possível cadastrar o cliente")
+          setIsLoading(false)
+          return
         }
       }
     }
@@ -153,6 +165,9 @@ export function AttendanceForm({ onSuccess }: AttendanceFormProps) {
         setCheckOut("")
         setCustomerId("")
         setCustomerName("")
+        setSupportTypeId("")
+        setSupportMode("")
+        setNotes("")
         onSuccess?.()
       } else {
         setError(data.error || "Erro ao registrar atendimento")
@@ -187,33 +202,33 @@ export function AttendanceForm({ onSuccess }: AttendanceFormProps) {
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Linha 1: Entrada e Saída */}
-          <div className="flex flex-col md:flex-row gap-4">
-            <div className="flex-1 space-y-2">
+          <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4">
+            <div className="min-w-0 space-y-2">
               <Label htmlFor="checkIn">Entrada</Label>
-              <div className="flex space-x-2">
+              <div className="flex gap-2">
                 <Input
                   id="checkIn"
                   type="datetime-local"
                   value={checkIn}
                   onChange={(e) => setCheckIn(e.target.value)}
                   required
-                  className="border-primary"
+                  className="border-primary min-w-0 flex-1"
                 />
-                <Button type="button" variant="outline" className="border border-secondary" onClick={handleQuickCheckIn}>
+                <Button type="button" variant="outline" className="border border-secondary shrink-0" onClick={handleQuickCheckIn}>
                   Agora
                 </Button>
               </div>
             </div>
-            <div className="flex-1 space-y-2">
+            <div className="min-w-0 space-y-2">
               <Label htmlFor="checkOut">
                 Saída (opcional)
                 {checkIn && (
-                  <span className="text-xs text-muted-foreground ml-2">
-                    (deve ser após {checkIn.replace('T', ' ')})
+                  <span className="text-xs font-normal text-muted-foreground ml-2">
+                    depois de {formatDateTimeLocal(checkIn)}
                   </span>
                 )}
               </Label>
-              <div className="flex space-x-2">
+              <div className="flex gap-2">
                 <Input
                   id="checkOut"
                   type="datetime-local"
@@ -238,13 +253,13 @@ export function AttendanceForm({ onSuccess }: AttendanceFormProps) {
                       }
                     }
                   }}
-                  className={`border-primary ${
+                  className={`border-primary min-w-0 flex-1 ${
                     checkIn && checkOut && new Date(checkOut) <= new Date(checkIn) 
                       ? 'border-red-500 bg-red-50' 
                       : ''
                   }`}
                 />
-                <Button type="button" variant="outline" className="border border-secondary" onClick={handleQuickCheckOut}>
+                <Button type="button" variant="outline" className="border border-secondary shrink-0" onClick={handleQuickCheckOut}>
                   Agora
                 </Button>
               </div>
@@ -259,13 +274,17 @@ export function AttendanceForm({ onSuccess }: AttendanceFormProps) {
                 type="text"
                 placeholder="Digite o nome do cliente"
                 value={customerName}
-                onChange={e => setCustomerName(e.target.value)}
-                className="w-full border border-primary rounded px-2 py-2"
+                onChange={e => {
+                  setCustomerName(e.target.value)
+                  // Ao editar o nome, deixa de valer o cliente escolhido na lista.
+                  setCustomerId("")
+                }}
+                className="min-w-0 flex-1 border border-primary rounded px-2 py-2"
               />
               <Button
                 type="button"
                 variant="outline"
-                className="border border-secondary"
+                className="border border-secondary shrink-0"
                 onClick={() => setShowCustomerModal(true)}
                 title="Selecionar cliente já cadastrado"
               >
@@ -274,7 +293,7 @@ export function AttendanceForm({ onSuccess }: AttendanceFormProps) {
               <Button
                 type="button"
                 variant="outline"
-                className="border border-secondary"
+                className="border border-secondary shrink-0"
                 onClick={() => router.push('/dashboard/customers/new')}
                 title="Adicionar novo cliente"
               >
@@ -283,7 +302,7 @@ export function AttendanceForm({ onSuccess }: AttendanceFormProps) {
             </div>
             {/* Modal de seleção de cliente */}
             <Modal open={showCustomerModal} onClose={() => setShowCustomerModal(false)}>
-              <div className="p-4 bg-white rounded max-w-4xl mx-auto">
+              <div className="p-4 bg-background text-foreground rounded max-w-4xl mx-auto">
                 <Input
                   type="text"
                   placeholder="Buscar por nome, CPF ou cidade"
@@ -343,7 +362,7 @@ export function AttendanceForm({ onSuccess }: AttendanceFormProps) {
             <div className="flex items-center gap-2">
               <select
                 id="supportTypeId"
-                className="w-full border border-primary rounded px-2 py-2"
+                className="min-w-0 flex-1 h-10 border border-primary rounded px-2 bg-background"
                 value={supportTypeId}
                 onChange={e => setSupportTypeId(e.target.value)}
                 required
@@ -353,39 +372,44 @@ export function AttendanceForm({ onSuccess }: AttendanceFormProps) {
                   <option key={t.id} value={t.id}>{t.name}</option>
                 ))}
               </select>
-              <Button type="button" variant="outline" className="border border-secondary" onClick={() => setShowAddType(true)} title="Adicionar novo tipo">+</Button>
+              <Button type="button" variant="outline" className="border border-secondary shrink-0" onClick={() => setShowAddType(true)} title="Adicionar novo tipo">+</Button>
             </div>
             {showAddType && (
-              <div className="flex gap-2 mt-2">
+              <div className="flex flex-wrap gap-2 mt-2">
                 <Input
                   type="text"
-                  placeholder="Novo tipo de atendimento"
+                  placeholder="Novo tipo de atendimento (mín. 3 letras)"
                   value={newTypeName}
                   onChange={e => setNewTypeName(e.target.value)}
-                  className="border-primary"
+                  className="border-primary min-w-0 flex-1"
                 />
                 <Button
                   type="button"
-                  className="border border-save bg-white text-[color:var(--button-save)] hover:bg-[color:var(--button-save)] hover:text-white transition-colors"
+                  className="border border-save bg-background text-[color:var(--button-save)] hover:bg-[color:var(--button-save)] hover:text-white transition-colors"
                   onClick={async () => {
-                    if (newTypeName.length < 3) return
+                    if (newTypeName.trim().length < 3) {
+                      setError("O tipo de atendimento precisa ter pelo menos 3 letras")
+                      return
+                    }
                     const res = await fetch("/api/support-type", {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({ name: newTypeName, orgId })
                     })
-                    const data = await res.json()
-                    if (res.ok) {
-                      setSupportTypes([...supportTypes, data.type])
-                      setSupportTypeId(data.type.id)
-                      setNewTypeName("")
-                      setShowAddType(false)
+                    const data = await res.json().catch(() => ({}))
+                    if (!res.ok) {
+                      setError(data.error || "Não foi possível salvar o tipo de atendimento")
+                      return
                     }
+                    setSupportTypes([...supportTypes, data.type])
+                    setSupportTypeId(data.type.id)
+                    setNewTypeName("")
+                    setShowAddType(false)
                   }}
                 >Salvar</Button>
                 <Button
                   type="button"
-                  className="border border-cancel bg-white text-[color:var(--button-cancel)] hover:bg-[color:var(--button-cancel)] hover:text-white transition-colors"
+                  className="border border-cancel bg-background text-[color:var(--button-cancel)] hover:bg-[color:var(--button-cancel)] hover:text-white transition-colors"
                   onClick={() => setShowAddType(false)}
                 >Cancelar</Button>
               </div>
@@ -396,7 +420,7 @@ export function AttendanceForm({ onSuccess }: AttendanceFormProps) {
             <Label htmlFor="supportMode">Modo de Suporte</Label>
             <select
               id="supportMode"
-              className="w-full border border-primary rounded px-2 py-2"
+              className="w-full h-10 border border-primary rounded px-2 bg-background"
               value={supportMode}
               onChange={e => setSupportMode(e.target.value)}
               required
@@ -411,7 +435,7 @@ export function AttendanceForm({ onSuccess }: AttendanceFormProps) {
             <Label htmlFor="notes">Observações</Label>
             <textarea
               id="notes"
-              className="w-full border border-primary rounded px-2 py-2"
+              className="w-full border border-primary rounded px-2 py-2 bg-background"
               value={notes}
               onChange={e => setNotes(e.target.value)}
               rows={2}

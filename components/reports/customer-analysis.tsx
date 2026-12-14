@@ -4,6 +4,7 @@ import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts'
 import { Users, Clock, Star, TrendingUp } from "lucide-react"
+import { formatHours } from "@/lib/format"
 import { Badge } from "@/components/ui/badge"
 
 interface Customer {
@@ -142,14 +143,12 @@ export function CustomerAnalysis() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {data.allCustomers.length > 0 
-                ? (data.allCustomers
-                    .filter(c => c.avgRating > 0)
-                    .reduce((sum, c) => sum + c.avgRating, 0) / 
-                   data.allCustomers.filter(c => c.avgRating > 0).length
-                  ).toFixed(1) 
-                : 'N/A'
-              }
+              {(() => {
+                const rated = data.allCustomers.filter(c => c.avgRating > 0)
+                return rated.length > 0
+                  ? (rated.reduce((sum, c) => sum + c.avgRating, 0) / rated.length).toFixed(1)
+                  : 'N/A'
+              })()}
             </div>
             <p className="text-xs text-muted-foreground">Média das avaliações</p>
           </CardContent>
@@ -180,7 +179,7 @@ export function CustomerAnalysis() {
                     <Cell key={`cell-${index}`} fill={entry.color} />
                   ))}
                 </Pie>
-                <Tooltip formatter={(value) => [`${value}h`, 'Horas']} />
+                <Tooltip formatter={(value) => [formatHours(Number(value)), 'Horas']} />
               </PieChart>
             </ResponsiveContainer>
           </CardContent>
@@ -237,8 +236,8 @@ export function CustomerAnalysis() {
                     <td className="p-2 font-medium">{customer.customer.name}</td>
                     <td className="p-2 text-muted-foreground">{customer.customer.city || '-'}</td>
                     <td className="p-2 text-right">{customer.totalAttendances}</td>
-                    <td className="p-2 text-right font-medium">{customer.totalHours}h</td>
-                    <td className="p-2 text-right">{customer.avgHours}h</td>
+                    <td className="p-2 text-right font-medium">{formatHours(customer.totalHours)}</td>
+                    <td className="p-2 text-right">{formatHours(customer.avgHours)}</td>
                     <td className="p-2">
                       <Badge variant="secondary" className="text-xs">
                         {customer.topSupportType}
@@ -283,11 +282,11 @@ export function CustomerAnalysis() {
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-muted-foreground">Total Horas:</span>
-                      <span className="font-medium">{type.totalHours}h</span>
+                      <span className="font-medium">{formatHours(type.totalHours)}</span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-muted-foreground">Média:</span>
-                      <span className="font-medium">{type.avgHours}h</span>
+                      <span className="font-medium">{formatHours(type.avgHours)}</span>
                     </div>
                   </div>
                 </CardContent>

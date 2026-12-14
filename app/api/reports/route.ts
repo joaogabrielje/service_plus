@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { attendanceScope, requireAuth } from "@/lib/authz"
-import { startOfWeek, endOfWeek, startOfMonth, endOfMonth, subMonths, subWeeks, format } from "date-fns"
+import { durationHours, growthPercent } from "@/lib/format"
+import { dayKey, monthLabel, monthRange, weekRange } from "@/lib/timezone"
 
 type Scope = ReturnType<typeof attendanceScope> & { isDeleted: false }
 
@@ -35,63 +36,49 @@ async function getProductivityReport(baseWhereClause: Scope, now: Date) {
   // Últimos 6 meses de dados
   const months = []
   for (let i = 5; i >= 0; i--) {
-    const monthDate = subMonths(now, i)
-    const monthStart = startOfMonth(monthDate)
-    const monthEnd = endOfMonth(monthDate)
-    
+    const range = monthRange(now, i)
+
     const attendances = await prisma.attendance.findMany({
       where: {
         ...baseWhereClause,
-        checkIn: {
-          gte: monthStart,
-          lte: monthEnd,
-        },
+        checkIn: { gte: range.start, lt: range.end },
       },
     })
 
-    const totalHours = attendances.reduce((total, attendance) => {
-      if (attendance.checkOut) {
-        const diff = new Date(attendance.checkOut).getTime() - new Date(attendance.checkIn).getTime()
-        return total + diff / (1000 * 60 * 60) // Convert to hours
-      }
-      return total
-    }, 0)
+    const totalHours = attendances.reduce((total, a) => total + durationHours(a.checkIn, a.checkOut), 0)
 
     months.push({
-      month: format(monthDate, 'MMM yyyy'),
+      month: monthLabel(range.year, range.month),
       hours: Math.round(totalHours * 100) / 100,
       attendances: attendances.length,
-      avgHoursPerDay: attendances.length > 0 ? Math.round((totalHours / attendances.length) * 100) / 100 : 0
+      // Média por dia trabalhado (dias distintos com atendimento no fuso da empresa).
+      avgHoursPerDay: (() => {
+        const days = new Set(attendances.map((a) => dayKey(a.checkIn))).size
+        return days > 0 ? Math.round((totalHours / days) * 100) / 100 : 0
+      })()
     })
   }
 
   // Dados da semana atual vs semana anterior
-  const thisWeekStart = startOfWeek(now)
-  const thisWeekEnd = endOfWeek(now)
-  const lastWeekStart = startOfWeek(subWeeks(now, 1))
-  const lastWeekEnd = endOfWeek(subWeeks(now, 1))
+  const thisWeek = weekRange(now)
+  const lastWeek = weekRange(now, 1)
 
   const thisWeekAttendances = await prisma.attendance.findMany({
     where: {
       ...baseWhereClause,
-      checkIn: { gte: thisWeekStart, lte: thisWeekEnd },
+      checkIn: { gte: thisWeek.start, lt: thisWeek.end },
     },
   })
 
   const lastWeekAttendances = await prisma.attendance.findMany({
     where: {
       ...baseWhereClause,
-      checkIn: { gte: lastWeekStart, lte: lastWeekEnd },
+      checkIn: { gte: lastWeek.start, lt: lastWeek.end },
     },
   })
 
-  const calculateHours = (attendances: any[]) => 
-    attendances.reduce((total, att) => {
-      if (att.checkOut) {
-        return total + (new Date(att.checkOut).getTime() - new Date(att.checkIn).getTime()) / (1000 * 60 * 60)
-      }
-      return total
-    }, 0)
+  const calculateHours = (attendances: Array<{ checkIn: Date; checkOut: Date | null }>) =>
+    attendances.reduce((total, att) => total + durationHours(att.checkIn, att.checkOut), 0)
 
   return NextResponse.json({
     monthlyData: months,
@@ -106,7 +93,7 @@ async function getProductivityReport(baseWhereClause: Scope, now: Date) {
 
 async function getCustomerAnalysis(scope: Scope, now: Date) {
   // Últimos 3 meses
-  const threeMonthsAgo = subMonths(now, 3)
+  const threeMonthsAgo = monthRange(now, 2).start
   
   const attendances = await prisma.attendance.findMany({
     where: {
@@ -139,8 +126,7 @@ async function getCustomerAnalysis(scope: Scope, now: Date) {
     acc[customerId].totalAttendances++
     
     if (att.checkOut) {
-      const hours = (new Date(att.checkOut).getTime() - new Date(att.checkIn).getTime()) / (1000 * 60 * 60)
-      acc[customerId].totalHours += hours
+      acc[customerId].totalHours += durationHours(att.checkIn, att.checkOut)
     }
     
     if (att.supportType) {
@@ -181,8 +167,7 @@ async function getCustomerAnalysis(scope: Scope, now: Date) {
       }
       acc[typeName].count++
       if (att.checkOut) {
-        const hours = (new Date(att.checkOut).getTime() - new Date(att.checkIn).getTime()) / (1000 * 60 * 60)
-        acc[typeName].totalHours += hours
+        acc[typeName].totalHours += durationHours(att.checkIn, att.checkOut)
       }
     }
     return acc
@@ -205,16 +190,14 @@ async function getCustomerAnalysis(scope: Scope, now: Date) {
 }
 
 async function getKPIData(scope: Scope, now: Date) {
-  const monthStart = startOfMonth(now)
-  const monthEnd = endOfMonth(now)
-  const lastMonthStart = startOfMonth(subMonths(now, 1))
-  const lastMonthEnd = endOfMonth(subMonths(now, 1))
+  const thisMonth = monthRange(now)
+  const lastMonth = monthRange(now, 1)
 
   // Dados do mês atual
   const currentMonthAttendances = await prisma.attendance.findMany({
     where: {
       ...scope,
-      checkIn: { gte: monthStart, lte: monthEnd },
+      checkIn: { gte: thisMonth.start, lt: thisMonth.end },
     },
     include: { customer: true, supportType: true }
   })
@@ -223,29 +206,22 @@ async function getKPIData(scope: Scope, now: Date) {
   const lastMonthAttendances = await prisma.attendance.findMany({
     where: {
       ...scope,
-      checkIn: { gte: lastMonthStart, lte: lastMonthEnd },
+      checkIn: { gte: lastMonth.start, lt: lastMonth.end },
     },
   })
 
-  const calculateHours = (attendances: any[]) => 
-    attendances.reduce((total, att) => {
-      if (att.checkOut) {
-        return total + (new Date(att.checkOut).getTime() - new Date(att.checkIn).getTime()) / (1000 * 60 * 60)
-      }
-      return total
-    }, 0)
+  const calculateHours = (attendances: Array<{ checkIn: Date; checkOut: Date | null }>) =>
+    attendances.reduce((total, att) => total + durationHours(att.checkIn, att.checkOut), 0)
 
   const currentHours = calculateHours(currentMonthAttendances)
   const lastHours = calculateHours(lastMonthAttendances)
-  const hoursGrowth = lastHours > 0 ? ((currentHours - lastHours) / lastHours) * 100 : 0
+  const hoursGrowth = growthPercent(currentHours, lastHours)
 
-  const attendancesGrowth = lastMonthAttendances.length > 0 
-    ? ((currentMonthAttendances.length - lastMonthAttendances.length) / lastMonthAttendances.length) * 100 
-    : 0
+  const attendancesGrowth = growthPercent(currentMonthAttendances.length, lastMonthAttendances.length)
 
   const uniqueCustomers = new Set(currentMonthAttendances.map(att => att.customer?.id).filter(Boolean)).size
   const lastMonthCustomers = new Set(lastMonthAttendances.map(att => att.customerId).filter(Boolean)).size
-  const customerGrowth = lastMonthCustomers > 0 ? ((uniqueCustomers - lastMonthCustomers) / lastMonthCustomers) * 100 : 0
+  const customerGrowth = growthPercent(uniqueCustomers, lastMonthCustomers)
 
   // Ratings médios
   const ratingsThisMonth = currentMonthAttendances.filter(att => att.rating).map(att => att.rating as number)
@@ -256,11 +232,11 @@ async function getKPIData(scope: Scope, now: Date) {
   return NextResponse.json({
     kpis: {
       totalHours: Math.round(currentHours * 100) / 100,
-      hoursGrowth: Math.round(hoursGrowth * 100) / 100,
+      hoursGrowth: hoursGrowth === null ? null : Math.round(hoursGrowth * 100) / 100,
       totalAttendances: currentMonthAttendances.length,
-      attendancesGrowth: Math.round(attendancesGrowth * 100) / 100,
+      attendancesGrowth: attendancesGrowth === null ? null : Math.round(attendancesGrowth * 100) / 100,
       uniqueCustomers,
-      customerGrowth: Math.round(customerGrowth * 100) / 100,
+      customerGrowth: customerGrowth === null ? null : Math.round(customerGrowth * 100) / 100,
       avgRating: Math.round(avgRating * 100) / 100,
       avgHoursPerAttendance: currentMonthAttendances.length > 0 
         ? Math.round((currentHours / currentMonthAttendances.length) * 100) / 100 

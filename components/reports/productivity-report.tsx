@@ -4,6 +4,7 @@ import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line } from 'recharts'
 import { TrendingUp, Clock, Calendar, Target } from "lucide-react"
+import { formatGrowth, formatHours, growthPercent } from "@/lib/format"
 
 interface MonthlyData {
   month: string
@@ -70,13 +71,9 @@ export function ProductivityReport() {
     )
   }
 
-  const weekGrowth = data.weekComparison.lastWeek > 0 
-    ? ((data.weekComparison.thisWeek - data.weekComparison.lastWeek) / data.weekComparison.lastWeek) * 100 
-    : 0
-
-  const attendanceGrowth = data.weekComparison.lastWeekAttendances > 0 
-    ? ((data.weekComparison.thisWeekAttendances - data.weekComparison.lastWeekAttendances) / data.weekComparison.lastWeekAttendances) * 100 
-    : 0
+  const weekGrowth = growthPercent(data.weekComparison.thisWeek, data.weekComparison.lastWeek)
+  const attendanceGrowth = growthPercent(data.weekComparison.thisWeekAttendances, data.weekComparison.lastWeekAttendances)
+  const growthColor = (g: number | null) => (g === null ? 'text-muted-foreground' : g >= 0 ? 'text-green-600' : 'text-red-600')
 
   return (
     <div className="space-y-6">
@@ -93,7 +90,7 @@ export function ProductivityReport() {
             <Clock className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{data.weekComparison.thisWeek}h</div>
+            <div className="text-2xl font-bold">{formatHours(data.weekComparison.thisWeek)}</div>
             <p className="text-xs text-muted-foreground">
               {data.weekComparison.thisWeekAttendances} atendimentos
             </p>
@@ -106,7 +103,7 @@ export function ProductivityReport() {
             <Calendar className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{data.weekComparison.lastWeek}h</div>
+            <div className="text-2xl font-bold">{formatHours(data.weekComparison.lastWeek)}</div>
             <p className="text-xs text-muted-foreground">
               {data.weekComparison.lastWeekAttendances} atendimentos
             </p>
@@ -119,8 +116,8 @@ export function ProductivityReport() {
             <TrendingUp className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className={`text-2xl font-bold ${weekGrowth >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-              {weekGrowth >= 0 ? '+' : ''}{weekGrowth.toFixed(1)}%
+            <div className={`text-2xl font-bold ${growthColor(weekGrowth)}`}>
+              {formatGrowth(weekGrowth)}
             </div>
             <p className="text-xs text-muted-foreground">vs semana anterior</p>
           </CardContent>
@@ -132,8 +129,8 @@ export function ProductivityReport() {
             <Target className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className={`text-2xl font-bold ${attendanceGrowth >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-              {attendanceGrowth >= 0 ? '+' : ''}{attendanceGrowth.toFixed(1)}%
+            <div className={`text-2xl font-bold ${growthColor(attendanceGrowth)}`}>
+              {formatGrowth(attendanceGrowth)}
             </div>
             <p className="text-xs text-muted-foreground">vs semana anterior</p>
           </CardContent>
@@ -154,7 +151,7 @@ export function ProductivityReport() {
               <YAxis />
               <Tooltip 
                 formatter={(value, name) => [
-                  `${value}h`, 
+                  name === 'hours' ? formatHours(Number(value)) : value,
                   name === 'hours' ? 'Horas' : 'Atendimentos'
                 ]}
               />
@@ -213,11 +210,11 @@ export function ProductivityReport() {
                 {data.monthlyData.map((month, index) => (
                   <tr key={index} className="border-b hover:bg-muted/50">
                     <td className="p-2 font-medium">{month.month}</td>
-                    <td className="p-2 text-right">{month.hours}h</td>
+                    <td className="p-2 text-right">{formatHours(month.hours)}</td>
                     <td className="p-2 text-right">{month.attendances}</td>
-                    <td className="p-2 text-right">{month.avgHoursPerDay}h</td>
+                    <td className="p-2 text-right">{formatHours(month.avgHoursPerDay)}</td>
                     <td className="p-2 text-right">
-                      {month.attendances > 0 ? (month.hours / month.attendances).toFixed(1) : '0'}h
+                      {formatHours(month.attendances > 0 ? month.hours / month.attendances : 0)}
                     </td>
                   </tr>
                 ))}

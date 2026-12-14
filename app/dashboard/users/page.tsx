@@ -1,59 +1,93 @@
 "use client";
 import React from "react";
+import Link from "next/link";
 import { ReadonlyWrapper } from "@/components/readonly-wrapper";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Loader2 } from "lucide-react";
+import { usePermissions } from "@/lib/usePermissions";
+
+type UserRow = { id: string; name: string | null; email: string | null; role?: string | null };
+
+const ROLE_LABELS: Record<string, string> = {
+  OWNER: "Dono",
+  ADMIN: "Administrador",
+  EMPLOYEE: "Funcionário",
+  EXTERNAL: "Externo",
+};
 
 export default function UsersPage() {
-  const [users, setUsers] = React.useState<Array<{ id: string; name: string; email: string; role?: string }>>([]);
+  const { canManageUsers } = usePermissions();
+  const [users, setUsers] = React.useState<UserRow[]>([]);
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [error, setError] = React.useState("");
+
   React.useEffect(() => {
     fetch("/api/users")
-      .then(res => (res.ok ? res.json() : []))
-      .then(data => setUsers(Array.isArray(data) ? data : []));
+      .then(async (res) => {
+        const data = await res.json().catch(() => null);
+        if (!res.ok) throw new Error((data && data.error) || "Erro ao carregar usuários");
+        setUsers(Array.isArray(data) ? data : []);
+      })
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setIsLoading(false));
   }, []);
 
   return (
-    <div className="space-y-6 p-8">
-      <div>
-        <h1 className="text-3xl font-bold text-foreground">Usuários</h1>
-        <p className="text-muted-foreground">Gerencie os usuários do sistema</p>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-foreground">Usuários</h1>
+          <p className="text-muted-foreground">Pessoas ativas na sua empresa</p>
+        </div>
+        {canManageUsers && (
+          <div className="flex flex-wrap gap-2">
+            <ReadonlyWrapper message="Você precisa estar vinculado a uma organização para criar novos usuários.">
+              <Button asChild>
+                <Link href="/dashboard/users/new">+ Novo usuário</Link>
+              </Button>
+            </ReadonlyWrapper>
+            <ReadonlyWrapper message="Você precisa estar vinculado a uma organização para vincular outros usuários.">
+              <Button asChild variant="outline">
+                <Link href="/dashboard/users/link">Vincular usuário à empresa</Link>
+              </Button>
+            </ReadonlyWrapper>
+          </div>
+        )}
       </div>
-      <div className="flex flex-wrap gap-4 mb-6">
-        <ReadonlyWrapper message="Você precisa estar vinculado a uma organização para criar novos usuários.">
-          <a
-            href="/dashboard/users/new"
-            className="border border-primary text-primary bg-transparent px-6 py-3 rounded-xl font-semibold text-base shadow-lg transition-all duration-200 hover:bg-primary hover:text-primary-foreground hover:shadow-xl focus:ring-2 focus:ring-primary"
-          >
-            + Novo Usuário
-          </a>
-        </ReadonlyWrapper>
-        <ReadonlyWrapper message="Você precisa estar vinculado a uma organização para vincular outros usuários.">
-          <a
-            href="/dashboard/users/link"
-            className="border border-secondary text-secondary bg-transparent px-6 py-3 rounded-xl font-semibold text-base shadow-lg transition-all duration-200 hover:bg-secondary hover:text-secondary-foreground hover:shadow-xl focus:ring-2 focus:ring-secondary"
-          >
-            Vincular Usuário à Empresa
-          </a>
-        </ReadonlyWrapper>
-      </div>
-      <div className="w-full h-full flex flex-col">
-        <h2 className="text-xl font-bold mb-2">Lista de Usuários</h2>
-        <div className="w-full h-full">
-          {users.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-4 py-8">
-              <span className="text-muted-foreground">Nenhum usuário cadastrado ainda.</span>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Lista de usuários</CardTitle>
+          <CardDescription>
+            {isLoading ? "Carregando..." : `${users.length} ${users.length === 1 ? "pessoa" : "pessoas"}`}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {isLoading ? (
+            <div className="flex justify-center py-8">
+              <Loader2 className="h-6 w-6 animate-spin" />
             </div>
+          ) : error ? (
+            <p className="py-8 text-center text-muted-foreground">{error}</p>
+          ) : users.length === 0 ? (
+            <p className="py-8 text-center text-muted-foreground">Nenhum usuário cadastrado ainda.</p>
           ) : (
-            <ul className="space-y-3">
-              {users.map(user => (
-                <li key={user.id} className="border rounded p-3 flex flex-col">
-                  <span className="font-semibold">{user.name}</span>
-                  <span className="text-xs text-muted-foreground">{user.email}</span>
-                  {user.role && <span className="text-xs text-muted-foreground">Papel: {user.role}</span>}
+            <ul className="divide-y divide-border">
+              {users.map((user) => (
+                <li key={user.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold">{user.name || user.email}</p>
+                    <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+                  </div>
+                  {user.role && <Badge variant="secondary">{ROLE_LABELS[user.role] ?? user.role}</Badge>}
                 </li>
               ))}
             </ul>
           )}
-        </div>
-      </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

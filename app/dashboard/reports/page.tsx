@@ -20,16 +20,16 @@ export default function ReportsPage() {
 			</div>
 
 			<Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-				<TabsList className="grid w-full grid-cols-3">
-					<TabsTrigger value="kpi" className="flex items-center gap-2">
+				<TabsList className="grid h-auto w-full grid-cols-3">
+					<TabsTrigger value="kpi" className="flex items-center gap-1 sm:gap-2 px-1 text-xs sm:text-sm">
 						<Activity className="h-4 w-4" />
 						KPIs
 					</TabsTrigger>
-					<TabsTrigger value="productivity" className="flex items-center gap-2">
+					<TabsTrigger value="productivity" className="flex items-center gap-1 sm:gap-2 px-1 text-xs sm:text-sm">
 						<TrendingUp className="h-4 w-4" />
 						Produtividade
 					</TabsTrigger>
-					<TabsTrigger value="customers" className="flex items-center gap-2">
+					<TabsTrigger value="customers" className="flex items-center gap-1 sm:gap-2 px-1 text-xs sm:text-sm">
 						<Users className="h-4 w-4" />
 						Clientes
 					</TabsTrigger>

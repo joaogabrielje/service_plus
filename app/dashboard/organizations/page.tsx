@@ -12,7 +12,7 @@ export default function OrganizationsPage() {
   // Verificar se tem permissão para gerenciar organizações
   if (!permissions.isOwner) {
     return (
-      <div className="p-8">
+      <div>
         <div className="mb-8">
           <h1 className="text-2xl font-bold mb-2">Gerenciar Empresas</h1>
           <p className="text-muted-foreground">Gerencie as empresas do sistema.</p>
@@ -44,7 +44,7 @@ function OrganizationsPageContent() {
   }, []);
 
   return (
-    <div className="p-8">
+    <div>
       <div className="mb-8 flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold mb-2">Empresas</h1>

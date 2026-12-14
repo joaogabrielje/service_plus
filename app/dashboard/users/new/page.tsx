@@ -45,11 +45,11 @@ export default function NewUserPage() {
   }
 
   return (
-    <div className="p-8 flex flex-col md:flex-row gap-8 items-stretch justify-center">
-      <div className="w-full md:w-1/2">
+    <div className="flex flex-col lg:flex-row gap-6 items-start">
+      <div className="w-full min-w-0 lg:w-1/2">
         <InviteUserForm onCreated={refresh} />
       </div>
-      <div className="w-full md:w-1/2 overflow-y-auto">
+      <div className="w-full min-w-0 lg:w-1/2">
         <h2 className="text-2xl font-bold mb-4">Usuários da Empresa</h2>
         <UsersList refreshKey={refreshKey} />
       </div>
