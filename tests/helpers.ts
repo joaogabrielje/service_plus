@@ -54,6 +54,7 @@ export function createPrismaMock() {
     serviceDesk: model(),
     verificationToken: model(),
     session: model(),
+    $queryRaw: vi.fn(async () => [{ ok: 1 }]),
     $transaction: vi.fn(async (arg: unknown) => {
       if (typeof arg === "function") return (arg as (tx: unknown) => unknown)(mock)
       return Promise.all(arg as Promise<unknown>[])

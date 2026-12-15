@@ -139,6 +139,17 @@ export function RegisterForm() {
             {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Criar Conta
           </Button>
+          <p className="text-center text-xs text-muted-foreground">
+            Ao criar a conta, você concorda com os{" "}
+            <Link href="/termos" className="text-primary hover:underline">
+              Termos de uso
+            </Link>{" "}
+            e a{" "}
+            <Link href="/privacidade" className="text-primary hover:underline">
+              Política de privacidade
+            </Link>
+            .
+          </p>
         </form>
         <div className="mt-4 text-center text-sm">
           Já tem uma conta?{" "}

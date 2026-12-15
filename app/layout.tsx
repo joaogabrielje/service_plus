@@ -8,9 +8,9 @@ import { Suspense } from "react"
 import "./globals.css"
 
 export const metadata: Metadata = {
-  title: "AttendanceHub - Sistema de Controle de Ponto",
-  description: "Sistema completo para gerenciamento de atendimentos e controle de ponto digital",
-  generator: "v0.app",
+  title: "Attendance Hub · Gestão de filas e senhas",
+  description:
+    "Senhas por serviço, prioridade legal, encaminhamento entre setores e painel de TV para clínicas, órgãos públicos e atendimento ao público.",
 }
 
 export default function RootLayout({

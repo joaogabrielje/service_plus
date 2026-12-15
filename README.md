@@ -1,14 +1,19 @@
-# AttendanceHub - Sistema de Controle de Ponto
+# Attendance Hub - Gestão de filas e senhas
 
-Sistema SaaS completo para gerenciamento de atendimentos e controle de ponto digital, desenvolvido com Next.js, TypeScript, Tailwind CSS e Prisma.
+Sistema SaaS de filas e senhas para clínicas, órgãos públicos e atendimento ao público, feito com Next.js, TypeScript, Tailwind CSS e Prisma.
 
-## 🚀 Funcionalidades
+## Funcionalidades
 
-- **Landing Page** - Página inicial atrativa com informações do produto
-- **Autenticação** - Sistema completo de login e registro com NextAuth.js
-- **Dashboard** - Interface intuitiva para gerenciar atendimentos
-- **Relatórios** - Estatísticas detalhadas de presença e horas trabalhadas
-- **Responsivo** - Interface adaptada para desktop e mobile
+- **Senhas por serviço**: cada setor tem sua sigla e numeração do dia (TR001, PS002).
+- **Prioridade legal**: ordem conforme a Lei 10.048/2000 e o Estatuto da Pessoa Idosa (`lib/priority.ts`).
+- **Encaminhamento** entre setores ou direto para um profissional, com histórico de etapas.
+- **Telas por papel**: recepção, atendimento e gestão.
+- **Guichês, salas e consultórios** cadastrados pelo gestor, um atendente por local.
+- **Painel de TV** com voz e sem nomes (`/painel`).
+- **Relatório da fila**: espera, atendimento, desistências e horários de pico.
+- Atendimentos, clientes, usuários, convites e troca de senha por e-mail.
+
+O que falta para vender está em [`docs/roadmap-venda.md`](docs/roadmap-venda.md).
 
 ## 🛠️ Tecnologias
 
@@ -72,3 +77,7 @@ O sistema utiliza as seguintes tabelas:
 ## 📄 Licença
 
 Este projeto está sob a licença MIT.
+
+## Monitoramento
+
+`GET /api/health` responde 200 quando o site e o banco respondem e 503 quando o banco não responde. Aponte um monitor de queda (UptimeRobot, Better Stack) para essa rota.
