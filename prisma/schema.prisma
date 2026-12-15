@@ -106,6 +106,9 @@ model Organization {
   status         String    @default("ACTIVE")
   createdAt      DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime? @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  // Plano (lib/plans.ts). Vazio = empresa antiga, criada pelo proprietário, sem limites.
+  plan           String?   @db.VarChar(20)
+  trialEndsAt    DateTime? @map("trial_ends_at") @db.Timestamptz(6)
 
   memberships  Membership[]
   attendances  Attendance[]

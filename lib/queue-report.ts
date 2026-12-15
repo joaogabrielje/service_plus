@@ -154,3 +154,28 @@ export function computeQueueReport(
     byHour: hours.map((count, hour) => ({ hour, tickets: count })),
   }
 }
+
+const csvCell = (value: string | number | null) => {
+  if (value === null) return ""
+  const text = typeof value === "number" ? value.toString().replace(".", ",") : value
+  // Evita que a planilha trate o texto como fórmula.
+  const safe = /^[=+\-@]/.test(text) && typeof value === "string" ? `'${text}` : text
+  return /[";\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
+}
+
+/** Planilha (CSV com ; e BOM, abre direto no Excel em português). */
+export function queueReportCsv(report: QueueReport, periodLabel: string): string {
+  const rows: (string | number | null)[][] = [
+    ["Relatório da fila", periodLabel],
+    [],
+    ["Serviço", "Passagens", "Concluídas", "Desistências", "Espera média (min)", "Atendimento médio (min)"],
+    ...report.byService.map((s) => [s.name, s.visits, s.done, s.noShow, s.avgWaitMin, s.avgServiceMin]),
+    ["Total", report.tickets, report.done, report.noShow, report.avgWaitMin, report.avgServiceMin],
+    [],
+    ["Maior espera (min)", report.maxWaitMin],
+    [],
+    ["Hora", "Senhas"],
+    ...report.byHour.filter((h) => h.tickets > 0).map((h) => [`${h.hour}h`, h.tickets]),
+  ]
+  return "﻿" + rows.map((r) => r.map(csvCell).join(";")).join("\r\n") + "\r\n"
+}

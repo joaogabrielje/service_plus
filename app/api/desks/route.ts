@@ -5,6 +5,7 @@ import { canManageOrg, requireAuth, resolveOrgId } from "@/lib/authz"
 import { deskCreateSchema, deskUpdateSchema, parseJson } from "@/lib/validation"
 import { isQueueManager } from "@/lib/queue-scope"
 import { isDeskHeld, isMissingDeskTable } from "@/lib/desks"
+import { planLimitError } from "@/lib/plan-limits"
 
 // Locais de atendimento da empresa. Todos da empresa leem (para abrir o guichê);
 // só ADMIN/OWNER cadastram, renomeiam e desativam.
@@ -74,6 +75,8 @@ export async function POST(request: Request) {
   if (!parsed.ok) return parsed.response
 
   try {
+    const limit = await planLimitError(orgId, "desks")
+    if (limit) return NextResponse.json({ error: limit }, { status: 403 })
     const desk = await prisma.serviceDesk.create({ data: { orgId, name: parsed.data.name }, select: deskSelect })
     return NextResponse.json({ desk: present(desk, ctx.userId) }, { status: 201 })
   } catch (error) {
@@ -92,9 +95,13 @@ export async function PATCH(request: Request) {
   const { id, ...fields } = parsed.data
 
   try {
-    const existing = await prisma.serviceDesk.findUnique({ where: { id }, select: { orgId: true } })
+    const existing = await prisma.serviceDesk.findUnique({ where: { id }, select: { orgId: true, isActive: true } })
     if (!existing || !canManageOrg(ctx, existing.orgId)) {
       return NextResponse.json({ error: "Local não encontrado" }, { status: 404 })
+    }
+    if (fields.isActive === true && !existing.isActive) {
+      const limit = await planLimitError(existing.orgId, "desks")
+      if (limit) return NextResponse.json({ error: limit }, { status: 403 })
     }
     // Desativar um local também o libera, para ninguém continuar chamando para ele.
     const data = fields.isActive === false ? { ...fields, openedById: null, openedAt: null, serviceIds: [] } : fields

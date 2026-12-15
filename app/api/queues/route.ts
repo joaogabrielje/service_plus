@@ -8,6 +8,7 @@ import { QUEUE_ORDER, resolvePriority } from "@/lib/priority"
 import { currentDesk } from "@/lib/desks"
 import { canActOnItem, isQueueManager, myServiceIds, visibleWhere } from "@/lib/queue-scope"
 import { resolveDestination } from "@/lib/queue-destination"
+import { planBlockError } from "@/lib/plan-limits"
 
 // Fila de atendimento: aguardando e em andamento (e os concluídos de hoje).
 // Gestor vê tudo; funcionário vê só os serviços dele e o que foi encaminhado a ele.
@@ -59,6 +60,8 @@ export async function POST(request: Request) {
   const { customerId, visitorName } = parsed.data
 
   try {
+    const blocked = await planBlockError(orgId)
+    if (blocked) return NextResponse.json({ error: blocked }, { status: 403 })
     if (customerId) {
       const customer = await prisma.customer.findFirst({
         where: { id: customerId, orgId, isDeleted: false },

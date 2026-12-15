@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma"
 import { canAssignRole, canManageOrg, requireAuth, resolveOrgId } from "@/lib/authz"
 import { companyUserCreateSchema, parseJson } from "@/lib/validation"
 import { createPasswordResetToken, INVITE_TOKEN_TTL_MINUTES, sendInviteEmail } from "@/lib/password-reset"
+import { planLimitError } from "@/lib/plan-limits"
 
 const MANAGERS = ["ADMIN", "OWNER"] as const
 
@@ -108,6 +109,8 @@ export async function POST(request: Request) {
 
     const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } })
     if (!org) return NextResponse.json({ error: "Empresa não encontrada" }, { status: 404 })
+    const limit = await planLimitError(orgId, "attendants")
+    if (limit) return NextResponse.json({ error: limit }, { status: 403 })
 
     const newUser = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({ data: { name, email, status: "ACTIVE" } })

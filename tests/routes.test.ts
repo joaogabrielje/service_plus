@@ -33,6 +33,8 @@ import * as deskOpen from "@/app/api/desks/open/route"
 import * as deskClose from "@/app/api/desks/close/route"
 import * as queueReport from "@/app/api/reports/queue/route"
 import * as health from "@/app/api/health/route"
+import * as signupCompany from "@/app/api/auth/signup-company/route"
+import * as orgPlan from "@/app/api/organizations/[id]/plan/route"
 import { Prisma } from "@prisma/client"
 
 const ADMIN = { id: "admin-1", role: "ADMIN", orgId: "org-1" }
@@ -564,5 +566,108 @@ describe("verificação de saúde", () => {
     prismaMock.current.$queryRaw.mockRejectedValueOnce(new Error("down"))
     const res = await health.GET()
     expect(res.status).toBe(503)
+  })
+})
+
+describe("cadastro de empresa pelo cliente", () => {
+  const body = {
+    name: "Ana Souza",
+    email: "ana@clinica.com.br",
+    password: "senha-forte-123",
+    companyName: "Clínica Boa Saúde",
+    cnpj: "11.222.333/0001-81",
+    acceptTerms: true,
+  }
+
+  it("cria conta, empresa no teste e vínculo de administradora", async () => {
+    const res = await signupCompany.POST(jsonRequest("/api/auth/signup-company", "POST", body))
+    expect(res.status).toBe(201)
+    const org = prismaMock.current.organization.create.mock.calls[0][0].data
+    expect(org).toMatchObject({ name: "Clínica Boa Saúde", cnpj: "11222333000181", slug: "clinica-boa-saude", plan: "trial" })
+    const days = (org.trialEndsAt.getTime() - Date.now()) / 86400000
+    expect(Math.round(days)).toBe(14)
+    expect(prismaMock.current.membership.create.mock.calls[0][0].data).toMatchObject({ role: "ADMIN", status: "ACTIVE" })
+    expect(prismaMock.current.user.create.mock.calls[0][0].data.password).toBe("hashed")
+  })
+
+  it("recusa CNPJ inválido e termos não aceitos", async () => {
+    expect((await signupCompany.POST(jsonRequest("/x", "POST", { ...body, cnpj: "11.111.111/1111-11" }))).status).toBe(400)
+    expect((await signupCompany.POST(jsonRequest("/x", "POST", { ...body, acceptTerms: false }))).status).toBe(400)
+    expect(prismaMock.current.organization.create).not.toHaveBeenCalled()
+  })
+
+  it("e-mail ou CNPJ já cadastrado dá 409", async () => {
+    prismaMock.current.user.findFirst.mockResolvedValueOnce({ id: "u1" })
+    expect((await signupCompany.POST(jsonRequest("/x", "POST", body))).status).toBe(409)
+    prismaMock.current.organization.findUnique.mockResolvedValueOnce({ id: "o1" })
+    expect((await signupCompany.POST(jsonRequest("/x", "POST", body))).status).toBe(409)
+  })
+
+  it("robô que preenche o campo escondido não cria nada", async () => {
+    const res = await signupCompany.POST(jsonRequest("/x", "POST", { ...body, website: "http://spam" }))
+    expect(res.status).toBe(201)
+    expect(prismaMock.current.user.create).not.toHaveBeenCalled()
+  })
+})
+
+describe("limites do plano", () => {
+  it("empresa sem plano não tem limite", async () => {
+    setSession(ADMIN)
+    prismaMock.current.service.count.mockResolvedValue(500)
+    prismaMock.current.service.create.mockResolvedValue({ id: "s1", name: "X", prefix: "X", isActive: true, attendants: [] })
+    const res = await services.POST(jsonRequest("/api/services", "POST", { name: "Triagem", prefix: "tr" }))
+    expect(res.status).toBe(201)
+  })
+
+  it("plano Essencial para no 5º serviço", async () => {
+    setSession(ADMIN)
+    prismaMock.current.organization.findUnique.mockResolvedValue({ plan: "essencial", trialEndsAt: null })
+    prismaMock.current.service.count.mockResolvedValue(5)
+    const res = await services.POST(jsonRequest("/api/services", "POST", { name: "Triagem", prefix: "tr" }))
+    expect(res.status).toBe(403)
+    expect((await res.json()).error).toContain("até 5 serviços")
+    expect(prismaMock.current.service.create).not.toHaveBeenCalled()
+  })
+
+  it("plano Teste limita locais de atendimento", async () => {
+    setSession(ADMIN)
+    prismaMock.current.organization.findUnique.mockResolvedValue({ plan: "trial", trialEndsAt: new Date(Date.now() + 86400000) })
+    prismaMock.current.serviceDesk.count.mockResolvedValue(3)
+    const res = await desks.POST(jsonRequest("/api/desks", "POST", { name: "Guichê 4" }))
+    expect(res.status).toBe(403)
+  })
+
+  it("teste vencido bloqueia novas senhas", async () => {
+    setSession(EMPLOYEE)
+    prismaMock.current.organization.findUnique.mockResolvedValue({ plan: "trial", trialEndsAt: new Date(Date.now() - 1000) })
+    const res = await queues.POST(jsonRequest("/api/queues", "POST", {}))
+    expect(res.status).toBe(403)
+    expect((await res.json()).error).toContain("período de teste terminou")
+  })
+
+  it("só o proprietário muda o plano", async () => {
+    setSession(ADMIN)
+    const denied = await orgPlan.PATCH(jsonRequest("/x", "PATCH", { plan: "rede" }), { params: { id: "org-1" } })
+    expect(denied.status).toBe(403)
+    setSession(OWNER)
+    prismaMock.current.organization.findUnique.mockResolvedValue({ id: "org-1" })
+    const ok = await orgPlan.PATCH(jsonRequest("/x", "PATCH", { plan: "rede" }), { params: { id: "org-1" } })
+    expect(ok.status).toBe(200)
+    expect(prismaMock.current.organization.update.mock.calls[0][0].data).toEqual({ plan: "rede", trialEndsAt: null })
+  })
+})
+
+describe("planilha do relatório da fila", () => {
+  it("baixa CSV com separador ; e BOM", async () => {
+    setSession(ADMIN)
+    prismaMock.current.service.findMany.mockResolvedValueOnce([{ id: "svc-tr", name: "Triagem" }])
+    const res = await queueReport.GET(jsonRequest("/api/reports/queue?days=7&format=csv", "GET"))
+    expect(res.status).toBe(200)
+    expect(res.headers.get("Content-Type")).toContain("text/csv")
+    expect(res.headers.get("Content-Disposition")).toContain("relatorio-fila-")
+    const bytes = new Uint8Array(await res.arrayBuffer())
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
+    const text = new TextDecoder().decode(bytes)
+    expect(text).toContain("Serviço;Passagens;Concluídas")
   })
 })

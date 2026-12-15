@@ -54,6 +54,11 @@ export function QueueReport() {
             {p.label}
           </Button>
         ))}
+        <a href={`/api/reports/queue?days=${days}&format=csv`} className="ml-auto">
+          <Button size="sm" variant="outline">
+            Baixar planilha
+          </Button>
+        </a>
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}

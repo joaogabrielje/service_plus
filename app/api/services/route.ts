@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma"
 import { canManageOrg, requireAuth, resolveOrgId } from "@/lib/authz"
 import { parseJson, serviceCreateSchema, serviceUpdateSchema } from "@/lib/validation"
 import { isQueueManager, myServiceIds } from "@/lib/queue-scope"
+import { planLimitError } from "@/lib/plan-limits"
 
 // Serviços (setores) da fila, cada um com sua sigla de senha e seus atendentes.
 // Todos da empresa leem (para gerar e encaminhar senhas); só ADMIN/OWNER criam e alteram.
@@ -104,6 +105,8 @@ export async function POST(request: Request) {
   if (!parsed.ok) return parsed.response
 
   try {
+    const limit = await planLimitError(orgId, "services")
+    if (limit) return NextResponse.json({ error: limit }, { status: 403 })
     const attendantIds = await validAttendants(orgId, parsed.data.attendantIds ?? [])
     if (!attendantIds) return NextResponse.json({ error: "Atendente não é da empresa" }, { status: 400 })
 
@@ -136,9 +139,13 @@ export async function PATCH(request: Request) {
   const { id, attendantIds, ...fields } = parsed.data
 
   try {
-    const existing = await prisma.service.findUnique({ where: { id }, select: { orgId: true } })
+    const existing = await prisma.service.findUnique({ where: { id }, select: { orgId: true, isActive: true } })
     if (!existing || !canManageOrg(ctx, existing.orgId)) {
       return NextResponse.json({ error: "Serviço não encontrado" }, { status: 404 })
+    }
+    if (fields.isActive === true && !existing.isActive) {
+      const limit = await planLimitError(existing.orgId, "services")
+      if (limit) return NextResponse.json({ error: limit }, { status: 403 })
     }
 
     let validIds: string[] | null = null

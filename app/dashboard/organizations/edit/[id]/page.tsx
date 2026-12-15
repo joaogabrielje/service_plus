@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { usePermissions } from "@/lib/usePermissions";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Shield } from "lucide-react";
+import { OrgPlanEditor } from "@/components/org-plan-editor";
 
 export default function EditOrganizationPage() {
   const permissions = usePermissions();
@@ -266,6 +267,7 @@ function EditOrganizationPageContent() {
             <Link href="/dashboard/organizations" className="px-4 py-2 rounded border border-border">Cancelar</Link>
           </div>
         </form>
+        <OrgPlanEditor orgId={String(params.id)} plan={org.plan} trialEndsAt={org.trialEndsAt} />
       </div>
 
       {/* Coluna da Direita - Gerenciamento de Usuários */}

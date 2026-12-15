@@ -61,7 +61,7 @@ const STEPS = [
 ]
 
 export default function LandingPage() {
-  const contactHref = SITE.contactEmail ? `mailto:${SITE.contactEmail}` : "/auth/register"
+  const contactHref = SITE.contactEmail ? `mailto:${SITE.contactEmail}` : "/auth/criar-empresa"
 
   return (
     <div className="min-h-screen bg-background">
@@ -89,8 +89,8 @@ export default function LandingPage() {
             <Link href="/auth/login">
               <Button variant="outline">Entrar</Button>
             </Link>
-            <Link href="/auth/register" className="hidden sm:block">
-              <Button>Criar conta</Button>
+            <Link href="/auth/criar-empresa" className="hidden sm:block">
+              <Button>Testar grátis</Button>
             </Link>
           </div>
         </div>
@@ -106,9 +106,9 @@ export default function LandingPage() {
             públicos e qualquer lugar que atende por ordem de chegada.
           </p>
           <div className="flex flex-col justify-center gap-4 sm:flex-row">
-            <Link href="/auth/register">
+            <Link href="/auth/criar-empresa">
               <Button size="lg" className="px-8 text-lg">
-                Começar agora
+                Testar grátis
                 <ArrowRight className="ml-2 h-5 w-5" />
               </Button>
             </Link>
@@ -198,7 +198,7 @@ export default function LandingPage() {
           </p>
           <Link href={contactHref}>
             <Button size="lg" variant="secondary" className="px-8 text-lg">
-              {SITE.contactEmail ? "Falar com a gente" : "Criar conta"}
+              {SITE.contactEmail ? "Falar com a gente" : "Testar grátis"}
               <ArrowRight className="ml-2 h-5 w-5" />
             </Button>
           </Link>
