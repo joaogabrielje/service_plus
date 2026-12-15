@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { canAssignRole, canManageOrg, requireAuth, resolveOrgId } from "@/lib/authz"
 import { membershipCreateSchema, membershipUpdateSchema, parseJson } from "@/lib/validation"
+import { planLimitError } from "@/lib/plan-limits"
 
 const MANAGERS = ["ADMIN", "OWNER"] as const
 
@@ -29,6 +30,8 @@ export async function POST(request: Request) {
     if (exists && !exists.isDeleted && exists.status === "ACTIVE") {
       return NextResponse.json({ error: "Usuário já vinculado à empresa" }, { status: 400 })
     }
+    const limit = await planLimitError(orgId, "attendants")
+    if (limit) return NextResponse.json({ error: limit }, { status: 403 })
     const membership = exists
       ? await prisma.membership.update({
           where: { id: exists.id },

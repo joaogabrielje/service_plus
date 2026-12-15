@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireAuth } from "@/lib/authz"
-import { computeQueueReport } from "@/lib/queue-report"
-import { dayRange } from "@/lib/timezone"
+import { computeQueueReport, queueReportCsv } from "@/lib/queue-report"
+import { dayKey, dayRange } from "@/lib/timezone"
 
 const PERIODS = [1, 7, 30]
 
@@ -13,7 +13,8 @@ export async function GET(request: Request) {
   const orgId = auth.ctx.orgId
   if (!orgId) return NextResponse.json({ error: "Usuário não vinculado a uma empresa" }, { status: 403 })
 
-  const requested = Number(new URL(request.url).searchParams.get("days") ?? "1")
+  const url = new URL(request.url)
+  const requested = Number(url.searchParams.get("days") ?? "1")
   const days = PERIODS.includes(requested) ? requested : 1
   const today = dayRange(new Date())
   const start = days === 1 ? today.start : dayRange(new Date(today.start.getTime() + 12 * 3600000 - (days - 1) * 86400000)).start
@@ -31,7 +32,20 @@ export async function GET(request: Request) {
       prisma.service.findMany({ where: { orgId }, select: { id: true, name: true } }),
     ])
     const names = Object.fromEntries(services.map((s) => [s.id, s.name]))
-    return NextResponse.json({ days, start, end: today.end, report: computeQueueReport(tickets, names) })
+    const report = computeQueueReport(tickets, names)
+    if (url.searchParams.get("format") === "csv") {
+      const first = dayKey(start)
+      const last = dayKey(new Date(today.end.getTime() - 1))
+      const label = first === last ? first : `${first} a ${last}`
+      return new NextResponse(queueReportCsv(report, label), {
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="relatorio-fila-${first}-a-${last}.csv"`,
+          "Cache-Control": "no-store",
+        },
+      })
+    }
+    return NextResponse.json({ days, start, end: today.end, report })
   } catch (error) {
     console.error("Error generating queue report:", error instanceof Error ? error.message : error)
     return NextResponse.json({ error: "Erro ao gerar o relatório da fila" }, { status: 500 })

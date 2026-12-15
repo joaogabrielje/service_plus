@@ -13,13 +13,19 @@ Atualizado em 15/12/2026. Dividido por dificuldade de execução.
 
 ## Médio
 
+Feito:
+
+- Cadastro de empresa pelo próprio cliente (`/auth/criar-empresa`), com 14 dias de teste e aviso no painel.
+- Plano gravado na empresa e limites aplicados (serviços, atendentes, locais). O dono da plataforma troca o plano na tela da empresa. Empresas antigas, sem plano, seguem sem limite.
+- Exportar o relatório da fila em planilha (CSV que abre no Excel).
+- Alerta de erros com Sentry, pronto para ligar: só falta a chave (`SENTRY_DSN` e `NEXT_PUBLIC_SENTRY_DSN`).
+- Teste automático em navegador (Playwright) no CI: site público, login, cadastro de empresa, emitir e chamar senha, painel sem nomes e bloqueio do relatório para atendente.
+
+Depende do dono, quando decidir vender:
+
 - Hospedagem paga: Vercel Pro (o plano grátis não permite uso comercial) e Neon pago (banco não dorme e tem restauração por data).
-- Monitor de queda apontando para `/api/health` e alerta de erros (por exemplo, Sentry).
 - Preencher razão social, CNPJ, e-mail de contato e encarregado (variáveis `NEXT_PUBLIC_*`) e revisar os termos com advogado.
-- Cadastro de empresa pelo próprio cliente, com período de teste.
-- Plano gravado na empresa e limites aplicados (serviços, atendentes, locais).
-- Teste automático em navegador (Playwright) no CI.
-- Exportar o relatório da fila em planilha.
+- Ligar o monitor de queda (UptimeRobot ou similar em `/api/health`) e criar o projeto no Sentry.
 
 ## Difícil
 

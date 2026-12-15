@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs"
 import { prisma } from "@/lib/prisma"
 import { canAssignRole, canManageOrg, requireAuth } from "@/lib/authz"
 import { linkUserSchema, parseJson } from "@/lib/validation"
+import { planLimitError } from "@/lib/plan-limits"
 
 // Vincula um usuário existente a uma empresa.
 // - { userId, orgId, role }: ADMIN da empresa (ou OWNER) vincula diretamente.
@@ -33,6 +34,8 @@ export async function POST(request: Request) {
       if (existing && !existing.isDeleted && existing.status === "ACTIVE") {
         return NextResponse.json({ error: "Usuário já vinculado à organização." }, { status: 400 })
       }
+      const limit = await planLimitError(data.orgId, "attendants")
+      if (limit) return NextResponse.json({ error: limit }, { status: 403 })
       const membership = existing
         ? await prisma.membership.update({
             where: { id: existing.id },
@@ -66,6 +69,8 @@ export async function POST(request: Request) {
     if (hasMembership) {
       return NextResponse.json({ error: "Usuário já está vinculado a uma empresa." }, { status: 409 })
     }
+    const limit = await planLimitError(orgId, "attendants")
+    if (limit) return NextResponse.json({ error: limit }, { status: 403 })
 
     await prisma.membership.upsert({
       where: { userId_orgId: { userId: user.id, orgId } },

@@ -72,6 +72,7 @@ O sistema utiliza as seguintes tabelas:
 - `npm run lint` - Verifica o código
 - `npm run typecheck` - Checa os tipos
 - `npm test` - Roda os testes de permissão e validação
+- `npm run test:e2e` - Testes no navegador (Playwright). Rodam no CI; para rodar local, veja `playwright.config.ts`
 - `npm run db:studio` - Abre Prisma Studio
 
 ## 📄 Licença
@@ -81,3 +82,9 @@ Este projeto está sob a licença MIT.
 ## Monitoramento
 
 `GET /api/health` responde 200 quando o site e o banco respondem e 503 quando o banco não responde. Aponte um monitor de queda (UptimeRobot, Better Stack) para essa rota.
+
+Alerta de erros: crie um projeto Next.js no Sentry e coloque a chave (DSN) em `SENTRY_DSN` e `NEXT_PUBLIC_SENTRY_DSN` na Vercel. Sem a chave o Sentry fica desligado. Para mapas de código legíveis nos erros, defina também `SENTRY_ORG`, `SENTRY_PROJECT` e `SENTRY_AUTH_TOKEN`.
+
+## Planos e cadastro de empresa
+
+Empresas novas se cadastram em `/auth/criar-empresa` e ganham 14 dias de teste. Os limites de cada plano ficam em `lib/plans.ts`. O dono da plataforma (papel OWNER) troca o plano de uma empresa na tela de edição dela. Empresas criadas antes disso ficam sem plano e sem limite.

@@ -5,6 +5,7 @@ import { authOptions } from "@/lib/auth"
 import { Sidebar } from "@/components/sidebar"
 import { DashboardHeader } from "@/components/header"
 import { ReadonlyBanner } from "@/components/readonly-banner"
+import { PlanBanner } from "@/components/plan-banner"
 
 export default async function DashboardLayout({
   children,
@@ -24,6 +25,7 @@ export default async function DashboardLayout({
       <div className="lg:ml-64">
         <DashboardHeader />
         <main className="p-6">
+          <PlanBanner orgId={session.user.orgId} />
           <ReadonlyBanner />
           {children}
         </main>

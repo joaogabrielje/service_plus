@@ -30,6 +30,21 @@ export const registerSchema = z.object({
   password: passwordSchema,
 })
 
+/** Cadastro de empresa pelo próprio cliente (período de teste). */
+export const companySignupSchema = z.object({
+  name: trimmed(120).min(2, "Nome deve ter pelo menos 2 caracteres"),
+  email: emailSchema,
+  password: passwordSchema,
+  companyName: trimmed(160).min(2, "Informe o nome da empresa"),
+  cnpj: z.string().trim().max(20),
+  phone: optionalText(30),
+  city: optionalText(120),
+  state: optionalText(2),
+  acceptTerms: z.literal(true, { errorMap: () => ({ message: "Aceite os termos de uso para continuar" }) }),
+  // Campo escondido: robôs costumam preencher. Pessoas deixam vazio.
+  website: z.string().max(200).optional(),
+})
+
 export const forgotPasswordSchema = z.object({ email: emailSchema })
 export const resetPasswordSchema = z.object({
   token: z.string().trim().min(32).max(128),

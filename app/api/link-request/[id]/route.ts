@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { canAssignRole, canManageOrg, requireAuth } from "@/lib/authz"
 import { linkRequestDecisionSchema, parseJson } from "@/lib/validation"
+import { planLimitError } from "@/lib/plan-limits"
 
 // Aprovar ou recusar uma solicitação de vínculo.
 export async function PATCH(request: Request, { params }: { params: { id: string } }) {
@@ -24,6 +25,8 @@ export async function PATCH(request: Request, { params }: { params: { id: string
       return NextResponse.json({ success: true, status: "REJECTED" })
     }
 
+    const limit = await planLimitError(linkRequest.orgId, "attendants")
+    if (limit) return NextResponse.json({ error: limit }, { status: 403 })
     await prisma.$transaction([
       prisma.membership.upsert({
         where: { userId_orgId: { userId: linkRequest.userId, orgId: linkRequest.orgId } },

@@ -1,6 +1,18 @@
+const { withSentryConfig } = require("@sentry/nextjs")
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // ...suas configurações aqui
-};
+  // Carrega instrumentation.ts (alerta de erros) no Next 14.
+  experimental: { instrumentationHook: true },
+}
 
-module.exports = nextConfig;
+// Sem SENTRY_AUTH_TOKEN o build não envia mapas de código, só compila.
+module.exports = withSentryConfig(nextConfig, {
+  silent: true,
+  org: process.env.SENTRY_ORG,
+  project: process.env.SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  sourcemaps: { disable: !process.env.SENTRY_AUTH_TOKEN },
+  disableLogger: true,
+  telemetry: false,
+})
