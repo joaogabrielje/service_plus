@@ -486,3 +486,22 @@ describe("locais de atendimento (guichês)", () => {
     expect(where.AND[1]).toEqual({ OR: [{ targetUserId: EMPLOYEE.id }, { serviceId: { in: ["s-tr"] }, targetUserId: null }] })
   })
 })
+
+describe("tabela de locais ainda não criada no banco", () => {
+  it("a chamada continua funcionando como antes", async () => {
+    setSession(EMPLOYEE)
+    const missing = new Prisma.PrismaClientKnownRequestError("The table `public.service_desk` does not exist", {
+      code: "P2021",
+      clientVersion: "5.22.0",
+    })
+    prismaMock.current.serviceDesk.findFirst.mockRejectedValue(missing)
+    prismaMock.current.serviceDesk.count.mockRejectedValue(missing)
+    prismaMock.current.serviceDesk.findMany.mockRejectedValue(missing)
+    prismaMock.current.queue.findFirst.mockResolvedValue({ id: "q1", serviceId: null })
+    const res = await callNext.POST(jsonRequest("/api/queues/call-next", "POST", { counter: "Guichê 3" }))
+    expect(res.status).toBe(200)
+    expect(prismaMock.current.queue.updateMany.mock.calls[0][0].data.counter).toBe("Guichê 3")
+    const list = await desks.GET(jsonRequest("/api/desks", "GET"))
+    expect(await list.json()).toEqual({ desks: [], myDesk: null })
+  })
+})

@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma"
 import { canManageOrg, requireAuth, resolveOrgId } from "@/lib/authz"
 import { deskCreateSchema, deskUpdateSchema, parseJson } from "@/lib/validation"
 import { isQueueManager } from "@/lib/queue-scope"
-import { isDeskHeld } from "@/lib/desks"
+import { isDeskHeld, isMissingDeskTable } from "@/lib/desks"
 
 // Locais de atendimento da empresa. Todos da empresa leem (para abrir o guichê);
 // só ADMIN/OWNER cadastram, renomeiam e desativam.
@@ -55,6 +55,8 @@ export async function GET(request: Request) {
     const myDesk = desks.find((d) => d.mine && d.isActive) ?? null
     return NextResponse.json({ desks, myDesk })
   } catch (error) {
+    // Sem a tabela ainda, a tela do atendente cai no modo antigo (digitar o local).
+    if (isMissingDeskTable(error)) return NextResponse.json({ desks: [], myDesk: null })
     console.error("Error fetching desks:", error instanceof Error ? error.message : error)
     return NextResponse.json({ error: "Erro ao buscar os locais de atendimento" }, { status: 500 })
   }
