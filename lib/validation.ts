@@ -254,3 +254,24 @@ export function formDataToObject(formData: FormData, keys: string[]): Record<str
   }
   return out
 }
+
+const deskName = z
+  .string()
+  .trim()
+  .min(1, "Informe o nome do local")
+  .max(30, "Nome do local muito longo")
+export const deskCreateSchema = z.object({ name: deskName })
+export const deskUpdateSchema = z.object({
+  id: idSchema,
+  name: deskName.optional(),
+  isActive: z.boolean().optional(),
+})
+export const deskOpenSchema = z.object({
+  deskId: idSchema,
+  /** Serviços que vai atender neste local (parte dos serviços da pessoa). Vazio = todos. */
+  serviceIds: z.array(idSchema).max(30).optional(),
+})
+export const deskCloseSchema = z.object({
+  /** Só o gestor informa: libera um local aberto por outra pessoa. */
+  deskId: idSchema.optional(),
+})

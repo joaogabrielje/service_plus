@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { normalizePrefix } from "@/lib/ticket-format"
 import { Layers } from "lucide-react"
+import { DesksManager } from "@/components/queue/desks-manager"
 
 interface Person {
   id: string
@@ -176,6 +177,8 @@ function ServicesContent() {
           </form>
         </CardContent>
       </Card>
+
+      <DesksManager />
 
       {services.length === 0 ? (
         <p className="text-muted-foreground">Nenhum serviço ainda.</p>

@@ -52,6 +52,9 @@ providers.push(
   }),
 )
 
+/** De quanto em quanto tempo a sessão confere no banco se a pessoa continua ativa e com o mesmo papel. */
+const SESSION_RECHECK_MS = 60_000
+
 export const authOptions: NextAuthOptions = {
   debug: process.env.NODE_ENV === "development" && process.env.NEXTAUTH_DEBUG === "true",
   adapter: PrismaAdapter(prisma),
@@ -85,9 +88,12 @@ export const authOptions: NextAuthOptions = {
         }
       }
 
-      // Recarrega status, empresa e papel a cada renovação do token,
-      // para que desativações e trocas de papel valham sem novo login.
-      if (token.id) {
+      // Recarrega status, empresa e papel do banco, para que desativações e trocas de papel
+      // valham sem novo login. Faz isso no login e depois no máximo a cada 60 segundos: este
+      // callback roda em toda chamada à API, e consultar o banco sempre deixava cada clique mais lento.
+      const checkedAt = typeof token.checkedAt === "number" ? token.checkedAt : 0
+      if (token.id && (user || Date.now() - checkedAt > SESSION_RECHECK_MS)) {
+        token.checkedAt = Date.now()
         try {
           const dbUser = await prisma.user.findUnique({
             where: { id: token.id as string },

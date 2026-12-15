@@ -5,6 +5,7 @@ import { parseJson, queueCallNextSchema } from "@/lib/validation"
 import { queueInclude, recordStep } from "@/lib/tickets"
 import { QUEUE_ORDER } from "@/lib/priority"
 import { callableWhere, isQueueManager, myServiceIds } from "@/lib/queue-scope"
+import { currentDesk, orgUsesDesks } from "@/lib/desks"
 
 // "Chamar próxima": pega, entre as senhas que esta pessoa pode chamar, a de maior prioridade legal
 // e, no mesmo nível, a que entrou antes na fila. Passa para quem clicou e mostra no painel
@@ -20,10 +21,15 @@ export async function POST(request: Request) {
   if (!parsed.ok) return parsed.response
 
   try {
-    const serviceIds = await myServiceIds(ctx.userId, orgId)
+    const [serviceIds, desk] = await Promise.all([myServiceIds(ctx.userId, orgId), currentDesk(ctx.userId, orgId)])
+    // Empresa com locais cadastrados: só chama quem abriu um local, e a senha vai para esse local.
+    if (!desk && (await orgUsesDesks(orgId))) {
+      return NextResponse.json({ error: "Abra um guichê antes de chamar" }, { status: 409 })
+    }
+    const counter = desk?.name ?? parsed.data.counter
     let scope = callableWhere(ctx, serviceIds)
     const onlyService = parsed.data.serviceId
-    const openServices = parsed.data.serviceIds
+    const openServices = parsed.data.serviceIds ?? (desk && desk.serviceIds.length > 0 ? desk.serviceIds : undefined)
     if (!onlyService && openServices && openServices.length > 0) {
       if (!isQueueManager(ctx) && openServices.some((id) => !serviceIds.includes(id))) {
         return NextResponse.json({ error: "Você não atende um dos serviços escolhidos" }, { status: 403 })
@@ -55,7 +61,7 @@ export async function POST(request: Request) {
           status: "CALLED",
           attendantId: ctx.userId,
           calledAt: new Date(),
-          counter: parsed.data.counter,
+          counter,
         },
       })
       if (taken.count === 1) {

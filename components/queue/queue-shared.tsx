@@ -77,8 +77,20 @@ export const DESK_KEY = "attendancehub.desk"
 
 /** Guichê aberto neste navegador: onde a pessoa atende e quais serviços está chamando. */
 export interface Desk {
+  /** Local cadastrado pelo gestor (quando a empresa tem locais). Sem id = digitado neste navegador. */
+  id?: string
   label: string
   serviceIds: string[]
+}
+
+/** Local de atendimento cadastrado pelo gestor, como a API devolve. */
+export interface DeskOption {
+  id: string
+  name: string
+  isActive: boolean
+  openBy: { id: string; name: string | null } | null
+  serviceIds: string[]
+  mine: boolean
 }
 
 export function loadDesk(): Desk | null {
@@ -201,7 +213,13 @@ export function useQueueData(intervalMs = 10000) {
     return () => clearInterval(timer)
   }, [reload, intervalMs])
 
-  return { queue, services, professionals, myServiceIds, waitingByService, loaded, loadError, reload }
+  // Mostra na hora a senha que a ação devolveu, sem esperar a próxima atualização da lista.
+  const applyItem = useCallback((item: QueueItem | null | undefined) => {
+    if (!item?.id) return
+    setQueue((list) => (list.some((q) => q.id === item.id) ? list.map((q) => (q.id === item.id ? item : q)) : [...list, item]))
+  }, [])
+
+  return { queue, services, professionals, myServiceIds, waitingByService, loaded, loadError, reload, applyItem }
 }
 
 export function useIsQueueManager() {

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -9,7 +9,9 @@ import { Label } from "@/components/ui/label"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { ReadonlyWrapper } from "@/components/readonly-wrapper"
 import { ArrowRightLeft, DoorClosed, DoorOpen, Megaphone, Play, UserX } from "lucide-react"
+import Link from "next/link"
 import { priorityLabel } from "@/lib/priority"
+import { DESK_KINDS as DESK_KIND_LIST } from "@/lib/desks-shared"
 import {
   COUNTER_KEY,
   ForwardForm,
@@ -26,21 +28,26 @@ import {
   useQueueData,
   waitingMinutes,
   type Desk,
+  type DeskOption,
   type QueueItem,
 } from "@/components/queue/queue-shared"
 
-const DESK_KINDS = ["Guichê", "Sala", "Mesa", "Consultório"]
+const DESK_KINDS: readonly string[] = DESK_KIND_LIST
 
 // Tela do atendente, no padrão dos sistemas de senha (SGA Livre, Qmatic, Wavetec, Q-Flow):
-// 1) abre o guichê dizendo onde está e quais serviços vai atender;
+// 1) abre o guichê escolhendo um dos locais que o gestor cadastrou e os serviços que vai atender
+//    (cada local fica com uma pessoa por vez);
 // 2) chama a próxima, que aparece no painel; pode chamar de novo;
 // 3) quando a pessoa chega, inicia o atendimento, ou marca que ela não compareceu;
 // 4) encerra, ou encaminha para outro serviço ou profissional.
 export default function AtendimentoPage() {
   const { userId, isManager } = useIsQueueManager()
-  const { queue, services, professionals, myServiceIds, loaded, loadError, reload } = useQueueData(10000)
+  const { queue, services, professionals, myServiceIds, loaded, loadError, reload, applyItem } = useQueueData(5000)
   const [desk, setDesk] = useState<Desk | null>(null)
   const [deskReady, setDeskReady] = useState(false)
+  // Locais cadastrados pelo gestor. Com locais, o atendente escolhe da lista; sem, digita (modo antigo).
+  const [desks, setDesks] = useState<DeskOption[]>([])
+  const [deskId, setDeskId] = useState("")
   const [kind, setKind] = useState(DESK_KINDS[0])
   const [number, setNumber] = useState("")
   const [picked, setPicked] = useState<string[]>([])
@@ -49,22 +56,43 @@ export default function AtendimentoPage() {
   const [error, setError] = useState("")
   const [now, setNow] = useState(() => Date.now())
 
+  const loadDesks = useCallback(async () => {
+    const res = await fetch("/api/desks", { cache: "no-store" }).catch(() => null)
+    const data = res ? await res.json().catch(() => ({})) : {}
+    const list: DeskOption[] = (res?.ok ? data.desks || [] : []).filter((d: DeskOption) => d.isActive)
+    setDesks(list)
+    if (list.length > 0) {
+      // O servidor é quem sabe qual local está aberto com esta pessoa (o gestor pode ter liberado).
+      const mineDesk = list.find((d) => d.mine)
+      setDesk(mineDesk ? { id: mineDesk.id, label: mineDesk.name, serviceIds: mineDesk.serviceIds } : null)
+    } else {
+      setDesk(loadDesk())
+    }
+    setDeskReady(true)
+  }, [])
+
   useEffect(() => {
-    setDesk(loadDesk())
-    // Sugere o último guichê usado.
+    loadDesks()
+    // Sugere o último guichê usado (quando ainda não há locais cadastrados).
     const last = localStorage.getItem(COUNTER_KEY) || ""
     const match = last.match(/^(\S+)\s+(.+)$/)
     if (match && DESK_KINDS.includes(match[1])) {
       setKind(match[1])
       setNumber(match[2])
     }
-    setDeskReady(true)
     const timer = setInterval(() => setNow(Date.now()), 30000)
     return () => clearInterval(timer)
-  }, [])
+  }, [loadDesks])
 
   const myServices = services.filter((s) => myServiceIds.includes(s.id))
   const deskServices = isManager ? services : myServices
+  const usesDesks = desks.length > 0
+  const freeDesks = desks.filter((d) => !d.openBy || d.mine)
+
+  // Sugere o primeiro local livre.
+  useEffect(() => {
+    if (!deskId && freeDesks.length > 0) setDeskId(freeDesks[0].id)
+  }, [deskId, freeDesks])
 
   // Ao abrir o guichê, vêm marcados todos os serviços da pessoa.
   const prefilled = useRef(false)
@@ -74,19 +102,54 @@ export default function AtendimentoPage() {
     setPicked(deskServices.map((s) => s.id))
   }, [deskServices])
 
-  function openDesk() {
+  async function openDesk() {
+    const serviceIds = picked.filter((id) => deskServices.some((s) => s.id === id))
+    setError("")
+    if (usesDesks) {
+      if (!deskId) {
+        setError("Escolha o local onde vai atender")
+        return
+      }
+      setBusy("desk")
+      try {
+        const { ok, data } = await sendJson("/api/desks/open", "POST", { deskId, serviceIds })
+        if (!ok) setError(data.error || "Não foi possível abrir o guichê")
+        else {
+          localStorage.setItem(COUNTER_KEY, data.desk.name)
+          setDesk({ id: data.desk.id, label: data.desk.name, serviceIds: data.desk.serviceIds })
+        }
+        await loadDesks()
+      } finally {
+        setBusy(null)
+      }
+      return
+    }
     const label = `${kind} ${number.trim()}`.trim()
     if (!number.trim()) {
       setError("Informe o número ou nome do guichê")
       return
     }
-    setError("")
-    const next = { label, serviceIds: picked.filter((id) => deskServices.some((s) => s.id === id)) }
+    const next = { label, serviceIds }
     saveDesk(next)
     setDesk(next)
   }
 
-  function closeDesk() {
+  async function closeDesk() {
+    if (desk?.id) {
+      setBusy("desk")
+      try {
+        const { ok, data } = await sendJson("/api/desks/close", "POST", {})
+        if (!ok) {
+          setError(data.error || "Não foi possível fechar o guichê")
+          return
+        }
+      } finally {
+        setBusy(null)
+      }
+      setDesk(null)
+      loadDesks()
+      return
+    }
     saveDesk(null)
     setDesk(null)
   }
@@ -96,8 +159,14 @@ export default function AtendimentoPage() {
     setError("")
     try {
       const { ok, data } = await sendJson(url, method, body)
-      if (!ok) setError(data.error || fallback)
-      await reload()
+      if (!ok) {
+        setError(data.error || fallback)
+        // O gestor pode ter liberado o local: confere de novo.
+        if (data.error === "Abra um guichê antes de chamar") loadDesks()
+      }
+      // A tela mostra na hora o que a ação devolveu; a lista completa vem logo depois.
+      if (ok) applyItem(data.item)
+      reload()
       return ok
     } finally {
       setBusy(null)
@@ -118,11 +187,11 @@ export default function AtendimentoPage() {
       "next",
       "/api/queues/call-next",
       "POST",
-      { counter: desk?.label, serviceIds: open.length > 0 ? open : undefined },
+      desk?.id ? {} : { counter: desk?.label, serviceIds: open.length > 0 ? open : undefined },
       "Não foi possível chamar a próxima senha",
     )
   const patch = (item: QueueItem, body: Record<string, unknown>, fallback: string) =>
-    run(item.id, "/api/queues", "PATCH", { id: item.id, counter: desk?.label, ...body }, fallback)
+    run(item.id, "/api/queues", "PATCH", { id: item.id, ...(desk?.id ? {} : { counter: desk?.label }), ...body }, fallback)
 
   return (
     <div className="space-y-6">
@@ -151,22 +220,56 @@ export default function AtendimentoPage() {
               <CardDescription>Diga onde você está atendendo. O painel da TV mostra esse nome quando chamar a senha.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
+              {usesDesks ? (
                 <div className="space-y-2">
-                  <Label htmlFor="desk-kind">Local</Label>
-                  <select id="desk-kind" className={selectClass} value={kind} onChange={(e) => setKind(e.target.value)}>
-                    {DESK_KINDS.map((k) => (
-                      <option key={k} value={k}>
-                        {k}
+                  <Label htmlFor="desk-pick">Local</Label>
+                  <select id="desk-pick" className={selectClass} value={deskId} onChange={(e) => setDeskId(e.target.value)}>
+                    {desks.map((d) => (
+                      <option key={d.id} value={d.id} disabled={!!d.openBy && !d.mine}>
+                        {d.name}
+                        {d.openBy && !d.mine ? ` (aberto por ${d.openBy.name || "outra pessoa"})` : ""}
                       </option>
                     ))}
                   </select>
+                  <p className="text-xs text-muted-foreground">
+                    {freeDesks.length === 0
+                      ? "Todos os locais estão abertos. Peça ao gestor para liberar um ou cadastrar outro."
+                      : "Os locais são cadastrados pelo gestor. Um local aberto por outra pessoa não pode ser escolhido."}
+                  </p>
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="desk-number">Número ou nome</Label>
-                  <Input id="desk-number" value={number} maxLength={20} placeholder="Ex.: 2" onChange={(e) => setNumber(e.target.value)} />
-                </div>
-              </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="desk-kind">Local</Label>
+                      <select id="desk-kind" className={selectClass} value={kind} onChange={(e) => setKind(e.target.value)}>
+                        {DESK_KINDS.map((k) => (
+                          <option key={k} value={k}>
+                            {k}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="desk-number">Número ou nome</Label>
+                      <Input id="desk-number" value={number} maxLength={20} placeholder="Ex.: 2" onChange={(e) => setNumber(e.target.value)} />
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {isManager ? (
+                      <>
+                        Para cada um escolher só entre os locais certos, cadastre os locais em{" "}
+                        <Link href="/dashboard/services" className="underline">
+                          Serviços da fila
+                        </Link>
+                        .
+                      </>
+                    ) : (
+                      "Quando o gestor cadastrar os locais, você vai escolher da lista."
+                    )}
+                  </p>
+                </>
+              )}
               {deskServices.length > 0 ? (
                 <div className="space-y-2">
                   <Label>Serviços que vai atender</Label>
@@ -192,8 +295,8 @@ export default function AtendimentoPage() {
                   Você ainda não está em nenhum serviço, então atende a fila geral (A e P). O administrador coloca você num serviço em Serviços da fila.
                 </p>
               )}
-              <Button size="lg" className="w-full" onClick={openDesk}>
-                Abrir guichê
+              <Button size="lg" className="w-full" onClick={openDesk} disabled={busy === "desk" || (usesDesks && freeDesks.length === 0)}>
+                {busy === "desk" ? "Abrindo..." : "Abrir guichê"}
               </Button>
             </CardContent>
           </Card>
@@ -212,7 +315,7 @@ export default function AtendimentoPage() {
                       </p>
                     </div>
                   </div>
-                  <Button variant="outline" onClick={closeDesk} disabled={mine.length > 0} title={mine.length > 0 ? "Encerre a senha atual antes" : undefined}>
+                  <Button variant="outline" onClick={closeDesk} disabled={mine.length > 0 || busy === "desk"} title={mine.length > 0 ? "Encerre a senha atual antes" : undefined}>
                     <DoorClosed className="mr-2 h-4 w-4" /> Fechar guichê
                   </Button>
                 </CardContent>
@@ -231,7 +334,7 @@ export default function AtendimentoPage() {
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <Button size="lg" className="h-16 w-full text-xl" onClick={callNext} disabled={busy === "next" || waiting.length === 0}>
+                    <Button size="lg" className="h-16 w-full text-xl" onClick={callNext} disabled={busy === "next"}>
                       {busy === "next" ? "Chamando..." : "Chamar próxima"}
                     </Button>
                   </CardContent>
@@ -309,7 +412,7 @@ export default function AtendimentoPage() {
             <Card className="xl:col-span-2">
               <CardHeader>
                 <CardTitle>Aguardando ({waiting.length})</CardTitle>
-                <CardDescription>Na ordem em que serão chamadas. Atualiza sozinha a cada 10 segundos.</CardDescription>
+                <CardDescription>Na ordem em que serão chamadas. Atualiza sozinha a cada 5 segundos.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-2">
                 {!loaded ? (
