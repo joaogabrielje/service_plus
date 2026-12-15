@@ -1,330 +1,211 @@
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Clock, Users, BarChart3, Shield, CheckCircle, ArrowRight } from "lucide-react"
+import {
+  Accessibility,
+  ArrowRight,
+  ArrowRightLeft,
+  BarChart3,
+  Check,
+  DoorOpen,
+  Monitor,
+  Ticket,
+  UserCog,
+} from "lucide-react"
 import Link from "next/link"
+import { PLANS, formatPlanPrice } from "@/lib/plans"
+import { SITE } from "@/lib/site"
+import { SiteFooter } from "@/components/site-footer"
+
+const FEATURES = [
+  {
+    icon: Ticket,
+    title: "Senhas por serviço",
+    text: "Cada setor tem sua sigla e sua numeração do dia, como TR001 na triagem e PS002 na psicologia.",
+  },
+  {
+    icon: Accessibility,
+    title: "Prioridade legal",
+    text: "Segue a Lei 10.048 e o Estatuto da Pessoa Idosa: 80 anos ou mais primeiro, depois os demais prioritários e, por último, doadores de sangue.",
+  },
+  {
+    icon: ArrowRightLeft,
+    title: "Encaminhamento",
+    text: "A recepção ou o atendente encaminha a senha para outro setor ou direto para um profissional, sem perder o histórico.",
+  },
+  {
+    icon: Monitor,
+    title: "Painel de TV com voz",
+    text: "Mostra a senha chamada e o local em destaque, as últimas chamadas e as próximas, com aviso sonoro. Não mostra nomes.",
+  },
+  {
+    icon: DoorOpen,
+    title: "Guichês, salas e consultórios",
+    text: "O gestor cadastra os locais. Cada atendente abre o seu, e o sistema não deixa duas pessoas no mesmo local.",
+  },
+  {
+    icon: UserCog,
+    title: "Uma tela para cada papel",
+    text: "Recepção emite senhas, atendente chama e atende, gestor acompanha todas as filas e libera locais.",
+  },
+  {
+    icon: BarChart3,
+    title: "Relatório da fila",
+    text: "Tempo médio de espera e de atendimento, desistências e horários de maior movimento por serviço.",
+  },
+]
+
+const STEPS = [
+  { title: "Cadastre os serviços e locais", text: "Defina os setores, as siglas das senhas e os guichês ou salas." },
+  { title: "Emita as senhas na recepção", text: "Escolha o serviço e o motivo de prioridade, se houver." },
+  { title: "Chame pelo painel", text: "O atendente chama a próxima e a TV mostra a senha e o local." },
+]
 
 export default function LandingPage() {
+  const contactHref = SITE.contactEmail ? `mailto:${SITE.contactEmail}` : "/auth/register"
+
   return (
     <div className="min-h-screen bg-background">
-      {/* Header */}
       <header className="border-b border-border">
-        <div className="container mx-auto px-4 py-4 flex items-center justify-between">
-          <div className="flex items-center space-x-2">
-            <Clock className="h-8 w-8 text-primary" />
-            <span className="text-xl font-bold text-foreground">AttendanceHub</span>
-          </div>
-          <nav className="hidden md:flex items-center space-x-6">
-            <Link href="#features" className="text-muted-foreground hover:text-foreground transition-colors">
+        <div className="container mx-auto flex items-center justify-between px-4 py-4">
+          <Link href="/" className="flex items-center space-x-2">
+            <Ticket className="h-8 w-8 text-primary" />
+            <span className="text-xl font-bold text-foreground">{SITE.name}</span>
+          </Link>
+          <nav className="hidden items-center space-x-6 md:flex">
+            <Link href="#recursos" className="text-muted-foreground transition-colors hover:text-foreground">
               Recursos
             </Link>
-            <Link href="#pricing" className="text-muted-foreground hover:text-foreground transition-colors">
-              Preços
+            <Link href="#como-funciona" className="text-muted-foreground transition-colors hover:text-foreground">
+              Como funciona
             </Link>
-            <Link href="#about" className="text-muted-foreground hover:text-foreground transition-colors">
-              Sobre
+            <Link href="#planos" className="text-muted-foreground transition-colors hover:text-foreground">
+              Planos
             </Link>
-            <Link href="#contact" className="text-muted-foreground hover:text-foreground transition-colors">
+            <Link href="#contato" className="text-muted-foreground transition-colors hover:text-foreground">
               Contato
             </Link>
           </nav>
-          <div className="flex items-center space-x-4">
+          <div className="flex items-center space-x-3">
             <Link href="/auth/login">
               <Button variant="outline">Entrar</Button>
             </Link>
-            <Link href="/auth/register">
-              <Button>Começar Grátis</Button>
+            <Link href="/auth/register" className="hidden sm:block">
+              <Button>Criar conta</Button>
             </Link>
           </div>
         </div>
       </header>
 
-      {/* Hero Section */}
-      <section className="py-20 px-4">
+      <section className="px-4 py-20">
         <div className="container mx-auto text-center">
-          <h1 className="text-4xl md:text-6xl font-bold text-balance mb-6">
-            Gerencie a Presença da sua Equipe com <span className="text-primary">Simplicidade</span>
+          <h1 className="mb-6 text-balance text-4xl font-bold md:text-6xl">
+            Filas organizadas, <span className="text-primary">atendimento sem confusão</span>
           </h1>
-          <p className="text-xl text-muted-foreground text-balance mb-8 max-w-2xl mx-auto">
-            Sistema completo de controle de ponto digital. Registre entradas e saídas, monitore produtividade e gere
-            relatórios detalhados em uma plataforma intuitiva.
+          <p className="mx-auto mb-8 max-w-2xl text-balance text-xl text-muted-foreground">
+            Senhas por serviço, prioridade legal, encaminhamento entre setores e painel de TV para clínicas, órgãos
+            públicos e qualquer lugar que atende por ordem de chegada.
           </p>
-          <div className="flex flex-col sm:flex-row gap-4 justify-center">
+          <div className="flex flex-col justify-center gap-4 sm:flex-row">
             <Link href="/auth/register">
-              <Button size="lg" className="text-lg px-8">
-                Começar Agora
+              <Button size="lg" className="px-8 text-lg">
+                Começar agora
                 <ArrowRight className="ml-2 h-5 w-5" />
               </Button>
             </Link>
-            <Button size="lg" variant="outline" className="text-lg px-8 bg-transparent">
-              Ver Demonstração
-            </Button>
+            <Link href="#como-funciona">
+              <Button size="lg" variant="outline" className="bg-transparent px-8 text-lg">
+                Ver como funciona
+              </Button>
+            </Link>
           </div>
         </div>
       </section>
 
-      {/* Features Section */}
-      <section id="features" className="py-20 px-4 bg-muted/50">
+      <section id="recursos" className="bg-muted/50 px-4 py-20">
         <div className="container mx-auto">
-          <div className="text-center mb-16">
-            <h2 className="text-3xl md:text-4xl font-bold mb-4">Recursos Poderosos para sua Empresa</h2>
-            <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
-              Tudo que você precisa para gerenciar a presença dos funcionários de forma eficiente
+          <div className="mb-16 text-center">
+            <h2 className="mb-4 text-3xl font-bold md:text-4xl">O que o sistema faz</h2>
+            <p className="mx-auto max-w-2xl text-xl text-muted-foreground">
+              Do momento em que a pessoa chega até o fim do atendimento.
             </p>
           </div>
-
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
-            <Card className="border-border hover:shadow-lg transition-shadow">
-              <CardHeader>
-                <Clock className="h-12 w-12 text-primary mb-4" />
-                <CardTitle>Controle de Ponto Digital</CardTitle>
-                <CardDescription>
-                  Registre entradas e saídas com precisão. Sistema automático de cálculo de horas trabalhadas.
-                </CardDescription>
-              </CardHeader>
-            </Card>
-
-            <Card className="border-border hover:shadow-lg transition-shadow">
-              <CardHeader>
-                <Users className="h-12 w-12 text-primary mb-4" />
-                <CardTitle>Gestão de Equipes</CardTitle>
-                <CardDescription>
-                  Organize funcionários por departamentos e gerencie permissões de acesso facilmente.
-                </CardDescription>
-              </CardHeader>
-            </Card>
-
-            <Card className="border-border hover:shadow-lg transition-shadow">
-              <CardHeader>
-                <BarChart3 className="h-12 w-12 text-primary mb-4" />
-                <CardTitle>Relatórios Detalhados</CardTitle>
-                <CardDescription>
-                  Gere relatórios completos de presença, horas extras e produtividade da equipe.
-                </CardDescription>
-              </CardHeader>
-            </Card>
-
-            <Card className="border-border hover:shadow-lg transition-shadow">
-              <CardHeader>
-                <Shield className="h-12 w-12 text-primary mb-4" />
-                <CardTitle>Segurança Avançada</CardTitle>
-                <CardDescription>
-                  Dados protegidos com criptografia e backup automático. Conformidade com LGPD.
-                </CardDescription>
-              </CardHeader>
-            </Card>
-
-            <Card className="border-border hover:shadow-lg transition-shadow">
-              <CardHeader>
-                <CheckCircle className="h-12 w-12 text-primary mb-4" />
-                <CardTitle>Interface Intuitiva</CardTitle>
-                <CardDescription>
-                  Design moderno e fácil de usar. Seus funcionários vão adorar a simplicidade.
-                </CardDescription>
-              </CardHeader>
-            </Card>
-
-            <Card className="border-border hover:shadow-lg transition-shadow">
-              <CardHeader>
-                <ArrowRight className="h-12 w-12 text-primary mb-4" />
-                <CardTitle>Integração Simples</CardTitle>
-                <CardDescription>
-                  Conecte com sistemas existentes através de nossa API robusta e documentada.
-                </CardDescription>
-              </CardHeader>
-            </Card>
+          <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
+            {FEATURES.map(({ icon: Icon, title, text }) => (
+              <Card key={title} className="border-border transition-shadow hover:shadow-lg">
+                <CardHeader>
+                  <Icon className="mb-4 h-12 w-12 text-primary" />
+                  <CardTitle>{title}</CardTitle>
+                  <CardDescription>{text}</CardDescription>
+                </CardHeader>
+              </Card>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* Testimonials Section */}
-      <section className="py-20 px-4">
+      <section id="como-funciona" className="px-4 py-20">
         <div className="container mx-auto">
-          <div className="text-center mb-16">
-            <h2 className="text-3xl md:text-4xl font-bold mb-4">O que nossos clientes dizem</h2>
-            <p className="text-xl text-muted-foreground">Empresas de todos os tamanhos confiam no AttendanceHub</p>
-          </div>
-
-          <div className="grid md:grid-cols-3 gap-8">
-            <Card className="border-border">
-              <CardContent className="pt-6">
-                <p className="text-muted-foreground mb-4">
-                  "Revolucionou nossa gestão de RH. Economizamos horas de trabalho manual e temos dados precisos para
-                  tomada de decisões."
-                </p>
-                <div className="flex items-center">
-                  <div className="w-10 h-10 bg-primary rounded-full flex items-center justify-center text-primary-foreground font-bold mr-3">
-                    M
-                  </div>
-                  <div>
-                    <p className="font-semibold">Maria Silva</p>
-                    <p className="text-sm text-muted-foreground">Gerente de RH, TechCorp</p>
-                  </div>
+          <h2 className="mb-12 text-center text-3xl font-bold md:text-4xl">Como funciona</h2>
+          <div className="grid gap-8 md:grid-cols-3">
+            {STEPS.map((step, i) => (
+              <div key={step.title} className="text-center">
+                <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-primary text-xl font-bold text-primary-foreground">
+                  {i + 1}
                 </div>
-              </CardContent>
-            </Card>
-
-            <Card className="border-border">
-              <CardContent className="pt-6">
-                <p className="text-muted-foreground mb-4">
-                  "Interface super intuitiva e suporte excepcional. Implementamos em toda a empresa em menos de uma
-                  semana."
-                </p>
-                <div className="flex items-center">
-                  <div className="w-10 h-10 bg-primary rounded-full flex items-center justify-center text-primary-foreground font-bold mr-3">
-                    J
-                  </div>
-                  <div>
-                    <p className="font-semibold">João Santos</p>
-                    <p className="text-sm text-muted-foreground">CEO, StartupXYZ</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="border-border">
-              <CardContent className="pt-6">
-                <p className="text-muted-foreground mb-4">
-                  "Os relatórios são fantásticos! Conseguimos identificar padrões e otimizar nossa operação de forma
-                  significativa."
-                </p>
-                <div className="flex items-center">
-                  <div className="w-10 h-10 bg-primary rounded-full flex items-center justify-center text-primary-foreground font-bold mr-3">
-                    A
-                  </div>
-                  <div>
-                    <p className="font-semibold">Ana Costa</p>
-                    <p className="text-sm text-muted-foreground">Diretora Operacional, LogiCorp</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-      </section>
-
-      {/* CTA Section */}
-      <section className="py-20 px-4 bg-primary text-primary-foreground">
-        <div className="container mx-auto text-center">
-          <h2 className="text-3xl md:text-4xl font-bold mb-4">Pronto para Transformar sua Gestão de Presença?</h2>
-          <p className="text-xl mb-8 opacity-90 max-w-2xl mx-auto">
-            Junte-se a centenas de empresas que já otimizaram seu controle de ponto. Comece gratuitamente hoje mesmo.
-          </p>
-          <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <Link href="/auth/register">
-              <Button size="lg" variant="secondary" className="text-lg px-8">
-                Começar Gratuitamente
-                <ArrowRight className="ml-2 h-5 w-5" />
-              </Button>
-            </Link>
-            <Button
-              size="lg"
-              variant="outline"
-              className="text-lg px-8 border-primary-foreground text-primary-foreground hover:bg-primary-foreground hover:text-primary bg-transparent"
-            >
-              Falar com Vendas
-            </Button>
-          </div>
-        </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="py-12 px-4 border-t border-border">
-        <div className="container mx-auto">
-          <div className="grid md:grid-cols-4 gap-8">
-            <div>
-              <div className="flex items-center space-x-2 mb-4">
-                <Clock className="h-6 w-6 text-primary" />
-                <span className="text-lg font-bold">AttendanceHub</span>
+                <h3 className="mb-2 text-lg font-semibold">{step.title}</h3>
+                <p className="text-muted-foreground">{step.text}</p>
               </div>
-              <p className="text-muted-foreground">
-                A solução completa para gestão de presença e controle de ponto digital.
-              </p>
-            </div>
-
-            <div>
-              <h3 className="font-semibold mb-4">Produto</h3>
-              <ul className="space-y-2 text-muted-foreground">
-                <li>
-                  <Link href="#" className="hover:text-foreground transition-colors">
-                    Recursos
-                  </Link>
-                </li>
-                <li>
-                  <Link href="#" className="hover:text-foreground transition-colors">
-                    Preços
-                  </Link>
-                </li>
-                <li>
-                  <Link href="#" className="hover:text-foreground transition-colors">
-                    API
-                  </Link>
-                </li>
-                <li>
-                  <Link href="#" className="hover:text-foreground transition-colors">
-                    Integrações
-                  </Link>
-                </li>
-              </ul>
-            </div>
-
-            <div>
-              <h3 className="font-semibold mb-4">Empresa</h3>
-              <ul className="space-y-2 text-muted-foreground">
-                <li>
-                  <Link href="#" className="hover:text-foreground transition-colors">
-                    Sobre
-                  </Link>
-                </li>
-                <li>
-                  <Link href="#" className="hover:text-foreground transition-colors">
-                    Blog
-                  </Link>
-                </li>
-                <li>
-                  <Link href="#" className="hover:text-foreground transition-colors">
-                    Carreiras
-                  </Link>
-                </li>
-                <li>
-                  <Link href="#" className="hover:text-foreground transition-colors">
-                    Contato
-                  </Link>
-                </li>
-              </ul>
-            </div>
-
-            <div>
-              <h3 className="font-semibold mb-4">Suporte</h3>
-              <ul className="space-y-2 text-muted-foreground">
-                <li>
-                  <Link href="#" className="hover:text-foreground transition-colors">
-                    Central de Ajuda
-                  </Link>
-                </li>
-                <li>
-                  <Link href="#" className="hover:text-foreground transition-colors">
-                    Documentação
-                  </Link>
-                </li>
-                <li>
-                  <Link href="#" className="hover:text-foreground transition-colors">
-                    Status
-                  </Link>
-                </li>
-                <li>
-                  <Link href="#" className="hover:text-foreground transition-colors">
-                    Privacidade
-                  </Link>
-                </li>
-              </ul>
-            </div>
-          </div>
-
-          <div className="border-t border-border mt-8 pt-8 text-center text-muted-foreground">
-            <p>&copy; 2024 AttendanceHub. Todos os direitos reservados.</p>
+            ))}
           </div>
         </div>
-      </footer>
+      </section>
+
+      <section id="planos" className="bg-muted/50 px-4 py-20">
+        <div className="container mx-auto">
+          <div className="mb-12 text-center">
+            <h2 className="mb-4 text-3xl font-bold md:text-4xl">Planos</h2>
+            <p className="text-xl text-muted-foreground">Fale com a gente para montar o plano da sua operação.</p>
+          </div>
+          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+            {PLANS.map((plan) => (
+              <Card key={plan.id} className={plan.highlight ? "border-2 border-primary" : "border-border"}>
+                <CardHeader>
+                  <CardTitle>{plan.name}</CardTitle>
+                  <CardDescription>{plan.description}</CardDescription>
+                  <p className="pt-2 text-2xl font-bold">{formatPlanPrice(plan)}</p>
+                </CardHeader>
+                <CardContent>
+                  <ul className="space-y-2 text-sm">
+                    {plan.features.map((f) => (
+                      <li key={f} className="flex gap-2">
+                        <Check className="h-4 w-4 shrink-0 text-primary" />
+                        {f}
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section id="contato" className="bg-primary px-4 py-20 text-primary-foreground">
+        <div className="container mx-auto text-center">
+          <h2 className="mb-4 text-3xl font-bold md:text-4xl">Quer organizar a fila da sua unidade?</h2>
+          <p className="mx-auto mb-8 max-w-2xl text-xl opacity-90">
+            Conte como é o seu atendimento e a gente ajuda a configurar os serviços, os locais e o painel.
+          </p>
+          <Link href={contactHref}>
+            <Button size="lg" variant="secondary" className="px-8 text-lg">
+              {SITE.contactEmail ? "Falar com a gente" : "Criar conta"}
+              <ArrowRight className="ml-2 h-5 w-5" />
+            </Button>
+          </Link>
+        </div>
+      </section>
+
+      <SiteFooter />
     </div>
   )
 }

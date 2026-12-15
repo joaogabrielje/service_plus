@@ -31,6 +31,8 @@ import * as services from "@/app/api/services/route"
 import * as desks from "@/app/api/desks/route"
 import * as deskOpen from "@/app/api/desks/open/route"
 import * as deskClose from "@/app/api/desks/close/route"
+import * as queueReport from "@/app/api/reports/queue/route"
+import * as health from "@/app/api/health/route"
 import { Prisma } from "@prisma/client"
 
 const ADMIN = { id: "admin-1", role: "ADMIN", orgId: "org-1" }
@@ -503,5 +505,64 @@ describe("tabela de locais ainda não criada no banco", () => {
     expect(prismaMock.current.queue.updateMany.mock.calls[0][0].data.counter).toBe("Guichê 3")
     const list = await desks.GET(jsonRequest("/api/desks", "GET"))
     expect(await list.json()).toEqual({ desks: [], myDesk: null })
+  })
+})
+
+describe("relatório da fila", () => {
+  it("funcionário não vê o relatório da empresa", async () => {
+    setSession(EMPLOYEE)
+    const res = await queueReport.GET(jsonRequest("/api/reports/queue?days=7", "GET"))
+    expect(res.status).toBe(403)
+  })
+
+  it("gestor vê só a própria empresa e o período pedido", async () => {
+    setSession(ADMIN)
+    const t0 = new Date("2026-12-15T12:00:00Z")
+    const at = (min: number) => new Date(t0.getTime() + min * 60000)
+    prismaMock.current.queue.findMany.mockResolvedValueOnce([
+      {
+        status: "DONE",
+        createdAt: t0,
+        steps: [
+          { action: "CREATED", serviceId: "svc-tr", createdAt: t0 },
+          { action: "CALLED", serviceId: "svc-tr", createdAt: at(10) },
+          { action: "STARTED", serviceId: "svc-tr", createdAt: at(11) },
+          { action: "DONE", serviceId: "svc-tr", createdAt: at(21) },
+        ],
+      },
+    ])
+    prismaMock.current.service.findMany.mockResolvedValueOnce([{ id: "svc-tr", name: "Triagem" }])
+    const res = await queueReport.GET(jsonRequest("/api/reports/queue?days=7", "GET"))
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.days).toBe(7)
+    expect(body.report.avgWaitMin).toBe(10)
+    expect(body.report.avgServiceMin).toBe(10)
+    expect(body.report.byService[0].name).toBe("Triagem")
+    const where = prismaMock.current.queue.findMany.mock.calls[0][0].where
+    expect(where.orgId).toBe("org-1")
+    expect(where.isDeleted).toBe(false)
+    const span = (new Date(where.createdAt.lt).getTime() - new Date(where.createdAt.gte).getTime()) / 86400000
+    expect(Math.round(span)).toBe(7)
+  })
+
+  it("período desconhecido vira hoje", async () => {
+    setSession(ADMIN)
+    const res = await queueReport.GET(jsonRequest("/api/reports/queue?days=999", "GET"))
+    expect((await res.json()).days).toBe(1)
+  })
+})
+
+describe("verificação de saúde", () => {
+  it("responde ok quando o banco responde", async () => {
+    const res = await health.GET()
+    expect(res.status).toBe(200)
+    expect((await res.json()).database).toBe("ok")
+  })
+
+  it("responde 503 quando o banco não responde", async () => {
+    prismaMock.current.$queryRaw.mockRejectedValueOnce(new Error("down"))
+    const res = await health.GET()
+    expect(res.status).toBe(503)
   })
 })

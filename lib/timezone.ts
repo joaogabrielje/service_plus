@@ -41,6 +41,11 @@ export function zonedParts(date: Date, timeZone = APP_TIMEZONE): ZonedParts {
   return { year: p.year, month: p.month, day: p.day, weekday: p.weekday }
 }
 
+/** Hora (0-23) no fuso da empresa. */
+export function zonedHour(date: Date, timeZone = APP_TIMEZONE): number {
+  return getParts(date, timeZone).hour % 24
+}
+
 /** Diferença (ms) entre o relógio do fuso e o UTC naquele instante. */
 function offsetMs(date: Date, timeZone: string): number {
   const p = getParts(date, timeZone)
